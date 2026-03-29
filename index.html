@@ -1,0 +1,3184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DEAD DRAW - Western Bounty Hunter</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>🤠</text></svg>">
+</head>
+<body>
+
+<!-- Login Screen -->
+<div id="login-screen">
+  <div class="title">DEAD DRAW</div>
+  <div class="subtitle">Western Bounty Hunter</div>
+  <div class="jh-badge">[ JH GAMES ]</div>
+  <input id="login-user" type="text" placeholder="username" maxlength="20">
+  <input id="login-pin" type="password" placeholder="pin (4-8 digits)" inputmode="numeric" maxlength="8">
+  <div class="btn-row">
+    <button id="btn-login">LOG IN</button>
+    <button id="btn-signup">SIGN UP</button>
+  </div>
+  <button id="btn-guest" class="guest-btn">PLAY AS GUEST</button>
+  <div id="login-msg"></div>
+  <div class="footer-note">Your JH Games account works across all games</div>
+  <div class="jh-credit">Created by JH Games</div>
+</div>
+
+<!-- Game Canvas -->
+<canvas id="gameCanvas"></canvas>
+
+<!-- HUD -->
+<div id="hud" style="display:none">
+  <div id="hud-topleft">
+    <div class="hud-bar"><div class="hud-bar-fill health" id="health-bar" style="width:100%"></div><div class="hud-bar-label" id="health-label">HP 100/100</div></div>
+    <div class="hud-bar"><div class="hud-bar-fill stamina" id="stamina-bar" style="width:100%"></div><div class="hud-bar-label" id="stamina-label">STA 100/100</div></div>
+    <div style="font-size:12px;color:#a0805a;margin-top:4px" id="rep-display">Rep: 0</div>
+  </div>
+  <div id="hud-topright">
+    <div class="hud-gold" id="gold-display">$0</div>
+    <div class="hud-bounty-info" id="bounty-display"></div>
+  </div>
+  <div id="hud-bottomleft">
+    <div class="hud-weapon-box">
+      <div class="hud-weapon-name" id="weapon-name">Revolver</div>
+      <div class="hud-weapon-ammo" id="weapon-ammo">6 <span>/ 6</span></div>
+    </div>
+  </div>
+  <div id="hud-bottomright">
+    <canvas id="minimap-canvas" width="160" height="160"></canvas>
+  </div>
+  <div id="interact-prompt">Press E to interact</div>
+</div>
+
+<!-- Crosshair -->
+<div id="crosshair"></div>
+
+<!-- Menu overlays -->
+<div class="menu-overlay" id="sheriff-menu">
+  <span class="menu-close" onclick="closeMenu('sheriff-menu')">&times;</span>
+  <div class="menu-title">WANTED BOARD</div>
+  <div class="menu-body" id="sheriff-body"></div>
+</div>
+
+<div class="menu-overlay" id="store-menu">
+  <span class="menu-close" onclick="closeMenu('store-menu')">&times;</span>
+  <div class="menu-title" id="store-title">GENERAL STORE</div>
+  <div class="menu-body" id="store-body"></div>
+</div>
+
+<div class="menu-overlay" id="gunsmith-menu">
+  <span class="menu-close" onclick="closeMenu('gunsmith-menu')">&times;</span>
+  <div class="menu-title">GUNSMITH</div>
+  <div class="menu-body" id="gunsmith-body"></div>
+</div>
+
+<div class="menu-overlay" id="stable-menu">
+  <span class="menu-close" onclick="closeMenu('stable-menu')">&times;</span>
+  <div class="menu-title">STABLE</div>
+  <div class="menu-body" id="stable-body"></div>
+</div>
+
+<div class="menu-overlay" id="saloon-menu">
+  <span class="menu-close" onclick="closeMenu('saloon-menu')">&times;</span>
+  <div class="menu-title">SALOON</div>
+  <div class="menu-body" id="saloon-body"></div>
+</div>
+
+<div class="menu-overlay" id="hotel-menu">
+  <span class="menu-close" onclick="closeMenu('hotel-menu')">&times;</span>
+  <div class="menu-title">HOTEL</div>
+  <div class="menu-body" id="hotel-body"></div>
+</div>
+
+<div class="menu-overlay" id="bank-menu">
+  <span class="menu-close" onclick="closeMenu('bank-menu')">&times;</span>
+  <div class="menu-title">BANK</div>
+  <div class="menu-body" id="bank-body"></div>
+</div>
+
+<!-- Poker Overlay -->
+<div id="poker-overlay"></div>
+
+<!-- Duel Overlay -->
+<div id="duel-overlay"></div>
+
+<!-- Admin Panel -->
+<div id="admin-panel"></div>
+
+<script>
+// ============================================================
+// DEAD DRAW - Western Bounty Hunter
+// Created by JH Games
+// ============================================================
+
+// ===== CONSTANTS =====
+const TILE = 32;
+const MAP_W = 200;
+const MAP_H = 150;
+const API_URL = 'https://throne-guard-sync.jayhwang0503.workers.dev';
+
+// ===== AUDIO SYSTEM =====
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+function initAudio() { if (!audioCtx) audioCtx = new AudioCtx(); }
+
+function playSound(type, vol = 0.3) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.connect(g); g.connect(audioCtx.destination);
+  g.gain.value = vol;
+  const t = audioCtx.currentTime;
+  switch(type) {
+    case 'revolver':
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(600, t);
+      o.frequency.exponentialRampToValueAtTime(80, t + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.12);
+      o.start(t); o.stop(t + 0.12); break;
+    case 'rifle':
+      o.type = 'square'; o.frequency.setValueAtTime(300, t);
+      o.frequency.exponentialRampToValueAtTime(50, t + 0.15);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.2);
+      o.start(t); o.stop(t + 0.2); break;
+    case 'shotgun':
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(200, t);
+      o.frequency.exponentialRampToValueAtTime(30, t + 0.2);
+      g.gain.setValueAtTime(0.5, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.25);
+      o.start(t); o.stop(t + 0.25);
+      // add noise burst
+      const n = audioCtx.createBufferSource();
+      const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.1, audioCtx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.3;
+      n.buffer = buf; const ng = audioCtx.createGain();
+      n.connect(ng); ng.connect(audioCtx.destination);
+      ng.gain.setValueAtTime(0.4, t);
+      ng.gain.exponentialRampToValueAtTime(0.01, t + 0.15);
+      n.start(t); break;
+    case 'derringer':
+      o.type = 'square'; o.frequency.setValueAtTime(900, t);
+      o.frequency.exponentialRampToValueAtTime(200, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.08);
+      o.start(t); o.stop(t + 0.08); break;
+    case 'scoped':
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(400, t);
+      o.frequency.exponentialRampToValueAtTime(40, t + 0.25);
+      g.gain.setValueAtTime(0.4, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
+      o.start(t); o.stop(t + 0.3); break;
+    case 'dynamite':
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(100, t);
+      o.frequency.exponentialRampToValueAtTime(20, t + 0.5);
+      g.gain.setValueAtTime(0.6, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.6);
+      o.start(t); o.stop(t + 0.6); break;
+    case 'lasso':
+      o.type = 'sine'; o.frequency.setValueAtTime(300, t);
+      o.frequency.linearRampToValueAtTime(600, t + 0.15);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.2);
+      o.start(t); o.stop(t + 0.2); break;
+    case 'reload':
+      o.type = 'sine'; o.frequency.setValueAtTime(800, t);
+      o.frequency.setValueAtTime(600, t + 0.05);
+      o.frequency.setValueAtTime(1000, t + 0.1);
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.15);
+      o.start(t); o.stop(t + 0.15); break;
+    case 'coin':
+      o.type = 'sine'; o.frequency.setValueAtTime(1200, t);
+      o.frequency.setValueAtTime(1600, t + 0.05);
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.15);
+      o.start(t); o.stop(t + 0.15); break;
+    case 'hurt':
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(200, t);
+      o.frequency.exponentialRampToValueAtTime(80, t + 0.2);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.25);
+      o.start(t); o.stop(t + 0.25); break;
+    case 'death':
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(400, t);
+      o.frequency.exponentialRampToValueAtTime(30, t + 0.8);
+      g.gain.setValueAtTime(0.4, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 1);
+      o.start(t); o.stop(t + 1); break;
+    case 'gallop':
+      o.type = 'sine'; o.frequency.setValueAtTime(100, t);
+      o.frequency.setValueAtTime(120, t + 0.05);
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
+      o.start(t); o.stop(t + 0.1); break;
+    case 'footstep':
+      o.type = 'sine'; o.frequency.setValueAtTime(80, t);
+      g.gain.setValueAtTime(0.04, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.05);
+      o.start(t); o.stop(t + 0.05); break;
+    case 'whizz':
+      o.type = 'sine'; o.frequency.setValueAtTime(2000, t);
+      o.frequency.exponentialRampToValueAtTime(500, t + 0.1);
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.12);
+      o.start(t); o.stop(t + 0.12); break;
+    case 'draw':
+      o.type = 'square'; o.frequency.setValueAtTime(440, t);
+      o.frequency.setValueAtTime(550, t + 0.1);
+      o.frequency.setValueAtTime(660, t + 0.2);
+      g.gain.setValueAtTime(0.3, t);
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.4);
+      o.start(t); o.stop(t + 0.4); break;
+    case 'wind':
+      const nb = audioCtx.createBufferSource();
+      const wb = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+      const wd = wb.getChannelData(0);
+      for (let i = 0; i < wd.length; i++) wd[i] = (Math.random() * 2 - 1);
+      nb.buffer = wb; nb.loop = true;
+      const wg = audioCtx.createGain();
+      const filt = audioCtx.createBiquadFilter();
+      filt.type = 'lowpass'; filt.frequency.value = 400;
+      nb.connect(filt); filt.connect(wg); wg.connect(audioCtx.destination);
+      wg.gain.value = 0.02; nb.start();
+      return { stop: () => { wg.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.5); setTimeout(() => nb.stop(), 600); }};
+    case 'piano':
+      // Simple saloon piano melody
+      const notes = [440, 494, 523, 587, 659, 587, 523, 494];
+      notes.forEach((freq, i) => {
+        const po = audioCtx.createOscillator();
+        const pg = audioCtx.createGain();
+        po.connect(pg); pg.connect(audioCtx.destination);
+        po.type = 'triangle';
+        po.frequency.value = freq;
+        pg.gain.setValueAtTime(0.08, t + i * 0.25);
+        pg.gain.exponentialRampToValueAtTime(0.01, t + i * 0.25 + 0.2);
+        po.start(t + i * 0.25); po.stop(t + i * 0.25 + 0.25);
+      });
+      return;
+    default:
+      o.type = 'sine'; o.frequency.value = 440;
+      g.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
+      o.start(t); o.stop(t + 0.1);
+  }
+}
+
+// ===== WEAPON DEFINITIONS =====
+const WEAPONS = [
+  { id: 'revolver', name: 'Revolver', damage: 20, fireRate: 400, reloadTime: 1500, accuracy: 0.92, range: 300, magSize: 6, ammoType: 'pistol', price: 0, sound: 'revolver', projSpeed: 12, spread: 0.06 },
+  { id: 'repeater', name: 'Repeater Rifle', damage: 25, fireRate: 350, reloadTime: 2000, accuracy: 0.95, range: 450, magSize: 12, ammoType: 'rifle', price: 300, sound: 'rifle', projSpeed: 16, spread: 0.04 },
+  { id: 'shotgun', name: 'Shotgun', damage: 12, fireRate: 800, reloadTime: 2200, accuracy: 0.7, range: 150, magSize: 2, ammoType: 'shell', price: 400, sound: 'shotgun', projSpeed: 10, spread: 0.2, pellets: 6 },
+  { id: 'derringer', name: 'Derringer', damage: 30, fireRate: 200, reloadTime: 1000, accuracy: 0.8, range: 120, magSize: 2, ammoType: 'pistol', price: 150, sound: 'derringer', projSpeed: 10, spread: 0.1 },
+  { id: 'scoped', name: 'Scoped Rifle', damage: 50, fireRate: 1200, reloadTime: 2500, accuracy: 0.98, range: 600, magSize: 5, ammoType: 'rifle', price: 800, sound: 'scoped', projSpeed: 20, spread: 0.02 },
+  { id: 'sawedoff', name: 'Sawed-off', damage: 15, fireRate: 600, reloadTime: 2000, accuracy: 0.6, range: 100, magSize: 2, ammoType: 'shell', price: 350, sound: 'shotgun', projSpeed: 9, spread: 0.3, pellets: 8 },
+  { id: 'dynamite', name: 'Dynamite', damage: 80, fireRate: 1500, reloadTime: 500, accuracy: 1, range: 200, magSize: 3, ammoType: 'explosive', price: 50, sound: 'dynamite', projSpeed: 6, spread: 0, thrown: true, aoe: 60 },
+  { id: 'lasso', name: 'Lasso', damage: 0, fireRate: 1000, reloadTime: 800, accuracy: 0.85, range: 100, magSize: 1, ammoType: 'none', price: 100, sound: 'lasso', projSpeed: 8, spread: 0.05, capture: true },
+];
+
+// ===== HORSE DEFINITIONS =====
+const HORSES = [
+  { id: 'mustang', name: 'Mustang', speed: 2.8, health: 120, price: 200, desc: 'Reliable starter horse' },
+  { id: 'thoroughbred', name: 'Thoroughbred', speed: 3.5, health: 100, price: 600, desc: 'Fast as the wind' },
+  { id: 'clydesdale', name: 'Clydesdale', speed: 2.2, health: 200, price: 800, desc: 'Built like a fortress' },
+  { id: 'arabian', name: 'Arabian', speed: 3.2, health: 130, price: 1200, desc: 'Agile and graceful' },
+  { id: 'warhorse', name: 'War Horse', speed: 2.6, health: 180, price: 2000, desc: 'Combat trained, reduces incoming damage 15%' },
+];
+
+// ===== BOUNTY TARGETS (25) =====
+const BOUNTIES = [
+  { id: 1, name: 'Billy "The Kid" Tanner', alias: 'The Kid', crime: 'Robbery, Horse Theft', reward: 100, region: 'dusty_flats', difficulty: 1, alive_bonus: true, desc: 'Young troublemaker, quick on the draw but reckless.' },
+  { id: 2, name: 'Dusty Pete McGraw', alias: 'Dusty Pete', crime: 'Cattle Rustling', reward: 150, region: 'coyote_valley', difficulty: 1, alive_bonus: true, desc: 'Old ranch hand turned rustler. Slow but slippery.' },
+  { id: 3, name: 'One-Eye Jack Harper', alias: 'One-Eye', crime: 'Armed Robbery', reward: 250, region: 'dusty_flats', difficulty: 2, alive_bonus: true, desc: 'Lost an eye in a bar fight, gained a mean streak.' },
+  { id: 4, name: 'Maria "La Sombra" Reyes', alias: 'La Sombra', crime: 'Smuggling, Murder', reward: 400, region: 'red_rock', difficulty: 2, alive_bonus: true, desc: 'Ghost-like smuggler, never leaves witnesses.' },
+  { id: 5, name: 'Tom "Dynamite" Walsh', alias: 'Dynamite', crime: 'Train Robbery, Arson', reward: 500, region: 'red_rock', difficulty: 3, alive_bonus: false, desc: 'Loves explosions more than money. Extremely dangerous.' },
+  { id: 6, name: 'Henry "The Preacher" Cole', alias: 'The Preacher', crime: 'Fraud, Murder', reward: 600, region: 'coyote_valley', difficulty: 3, alive_bonus: true, desc: 'Poses as a man of God, robs his flock blind.' },
+  { id: 7, name: 'Snake Vargas', alias: 'Snake', crime: 'Poisoning, Extortion', reward: 700, region: 'devils_pass', difficulty: 3, alive_bonus: true, desc: 'Scorpion gang lieutenant. Uses poison-tipped knives.' },
+  { id: 8, name: 'Black Bart O\'Brien', alias: 'Black Bart', crime: 'Stagecoach Robbery', reward: 800, region: 'devils_pass', difficulty: 4, alive_bonus: true, desc: 'Most polite robber in the West. Never misses.' },
+  { id: 9, name: 'Crazy Horse Callahan', alias: 'Crazy Horse', crime: 'Murder, Kidnapping', reward: 900, region: 'ghost_town', difficulty: 4, alive_bonus: false, desc: 'Ghost Rider lieutenant. Wears a skull mask.' },
+  { id: 10, name: 'Silver-Tongue Sal', alias: 'Silver-Tongue', crime: 'Con Artistry, Theft', reward: 500, region: 'fort_justice', difficulty: 2, alive_bonus: true, desc: 'Swindler who can talk her way out of anything.' },
+  { id: 11, name: 'Jake "Ironjaw" Morrison', alias: 'Ironjaw', crime: 'Bank Robbery, Murder', reward: 1000, region: 'red_rock', difficulty: 4, alive_bonus: true, desc: 'Took a bullet to the jaw and survived. Tougher than steel.' },
+  { id: 12, name: 'The Phantom Rider', alias: 'Phantom', crime: 'Murder, Terror', reward: 1200, region: 'ghost_town', difficulty: 5, alive_bonus: false, desc: 'Ghost Rider boss. Some say he\'s already dead.' },
+  { id: 13, name: 'Miguel "El Escorpion" Cruz', alias: 'El Escorpion', crime: 'Kidnapping, Murder, Smuggling', reward: 1500, region: 'devils_pass', difficulty: 5, alive_bonus: true, desc: 'Scorpion gang boss. Rules Devil\'s Pass with iron fist.' },
+  { id: 14, name: 'Hatchet Mary', alias: 'Hatchet', crime: 'Murder, Cannibalism', reward: 1100, region: 'sunset_mesa', difficulty: 4, alive_bonus: false, desc: 'Mesa Raider lieutenant. Don\'t let her get close.' },
+  { id: 15, name: 'Running Bear', alias: 'The Swift', crime: 'Raiding, Horse Theft', reward: 1300, region: 'sunset_mesa', difficulty: 5, alive_bonus: true, desc: 'Mesa Raider boss. Fastest rider in the territory.' },
+  { id: 16, name: 'Colonel Silas Blackwood', alias: 'The Colonel', crime: 'War Crimes, Murder', reward: 2000, region: 'black_river', difficulty: 5, alive_bonus: true, desc: 'Black River Boys lieutenant. Ex-military, tactical mind.' },
+  { id: 17, name: 'Dutch "The Butcher" Kessler', alias: 'The Butcher', crime: 'Mass Murder, Robbery', reward: 2500, region: 'black_river', difficulty: 5, alive_bonus: false, desc: 'Black River Boys boss. Most wanted man in the territory.' },
+  { id: 18, name: 'Whiskey Jim Dalton', alias: 'Whiskey Jim', crime: 'Moonshining, Assault', reward: 300, region: 'coyote_valley', difficulty: 2, alive_bonus: true, desc: 'Drunk but deadly. Runs an illegal still in the hills.' },
+  { id: 19, name: 'Lefty Malone', alias: 'Lefty', crime: 'Robbery, Escape from Prison', reward: 450, region: 'dusty_flats', difficulty: 2, alive_bonus: true, desc: 'Escaped from three different jails. Quick on his feet.' },
+  { id: 20, name: 'Doc Holiday Jr.', alias: 'Junior', crime: 'Murder, Gambling Fraud', reward: 750, region: 'fort_justice', difficulty: 3, alive_bonus: true, desc: 'Claims to be the son of Doc Holliday. Deadly duelist.' },
+  { id: 21, name: 'The Twins - Earl & Pearl', alias: 'The Twins', crime: 'Robbery, Murder', reward: 1800, region: 'devils_pass', difficulty: 5, alive_bonus: true, desc: 'Always work together. Take on both at once.' },
+  { id: 22, name: 'Apache Kid', alias: 'Apache', crime: 'Raiding, Murder', reward: 1000, region: 'sunset_mesa', difficulty: 4, alive_bonus: true, desc: 'Mesa Raider enforcer. Expert tracker.' },
+  { id: 23, name: 'Rattlesnake Jenkins', alias: 'Rattlesnake', crime: 'Poisoning, Murder', reward: 850, region: 'ghost_town', difficulty: 3, alive_bonus: true, desc: 'Keeps venomous snakes as pets. Eccentric and deadly.' },
+  { id: 24, name: 'Big Mike Sullivan', alias: 'Big Mike', crime: 'Bare-knuckle Murder, Robbery', reward: 600, region: 'red_rock', difficulty: 3, alive_bonus: true, desc: 'Seven feet tall, fists like sledgehammers.' },
+  { id: 25, name: 'Widow Maker Kane', alias: 'Widow Maker', crime: 'Serial Murder', reward: 5000, region: 'black_river', difficulty: 5, alive_bonus: false, desc: 'The deadliest outlaw alive. Kill on sight.' },
+];
+
+// ===== INFINITE BOUNTY GENERATOR =====
+let nextBountyId = 100;
+const FIRST_NAMES = ['Wild','Mad','Bloody','Iron','Dead-Eye','Slim','Big','Scarface','Red','Black','Crooked','Silent','Whiskey','Gold','Copper','Two-Gun','Fast','Crazy','Mean','Old','Young'];
+const LAST_NAMES = ['Johnson','McGee','Wilson','O\'Malley','Rodriguez','Chen','Brown','Jackson','Murphy','Cooper','Davis','Martinez','Thompson','Garcia','Lee','Walker','Robinson','Clark','Lewis','Hall','Young','King','Wright','Lopez','Hill','Scott','Green','Adams','Baker','Nelson','Carter','Mitchell','Perez','Roberts','Turner','Phillips','Campbell','Parker','Evans','Edwards','Collins','Stewart','Sanchez','Morris','Rogers','Reed','Cook','Morgan','Bell','Bailey','Rivera','Gomez','Howard','Ward','Torres','Peterson','Gray','Ramirez','James','Watson','Brooks'];
+const ALIASES = ['The Snake','Grizzly','Coyote','Scorpion','Viper','Hawk','Wolf','Jackal','Crow','Raven','Bones','Shadow','Ghost','Flame','Thunder','Storm','Razor','Bullet','Tombstone','Coffin','Noose','Gallows','Gunpowder','Leadfoot','Ironside','Deadeye','Quickdraw','Sixgun','Longshot','Blindside','Backstab','Bushwhack'];
+const CRIMES = ['Murder','Armed Robbery','Train Robbery','Bank Robbery','Horse Theft','Cattle Rustling','Arson','Kidnapping','Smuggling','Extortion','Assault','Escape from Prison','Forgery','Stagecoach Robbery','Moonshining','Fraud','Piracy','Treason','Terrorism','Poaching'];
+const DESCS = ['A ruthless killer with no conscience.','Wanted dead or alive across three territories.','Has evaded capture for years.','Armed and extremely dangerous.','Known to travel with a gang.','Will not go quietly.','Last seen heading for the border.','Shoots first, never asks questions.','Has a $1000 bounty on each territory.','Rides a black stallion.','Never been caught alive.','Sleeps with one eye open.','Carries a sawed-off under his coat.','Has killed three sheriffs.','The most dangerous outlaw this side of the river.'];
+const REGION_KEYS = ['dusty_flats','red_rock','coyote_valley','devils_pass','ghost_town','fort_justice','sunset_mesa','black_river'];
+
+function generateBounty(tier) {
+  // tier 1-5 based on how many bounties player has completed
+  const t = Math.min(5, Math.max(1, tier));
+  const first = FIRST_NAMES[Math.floor(Math.random() * FIRST_NAMES.length)];
+  const last = LAST_NAMES[Math.floor(Math.random() * LAST_NAMES.length)];
+  const alias = ALIASES[Math.floor(Math.random() * ALIASES.length)];
+  const crime1 = CRIMES[Math.floor(Math.random() * CRIMES.length)];
+  let crime2 = CRIMES[Math.floor(Math.random() * CRIMES.length)];
+  while (crime2 === crime1) crime2 = CRIMES[Math.floor(Math.random() * CRIMES.length)];
+  const crimes = t >= 3 ? `${crime1}, ${crime2}` : crime1;
+  const reward = Math.floor((100 * t + Math.random() * 200 * t) / 10) * 10;
+  const regionPool = t <= 2 ? REGION_KEYS.slice(0, 4) : t <= 3 ? REGION_KEYS.slice(0, 6) : REGION_KEYS;
+  const region = regionPool[Math.floor(Math.random() * regionPool.length)];
+  const desc = DESCS[Math.floor(Math.random() * DESCS.length)];
+  const id = nextBountyId++;
+
+  return {
+    id, name: `${first} "${alias}" ${last}`, alias, crime: crimes,
+    reward, region, difficulty: t, alive_bonus: Math.random() > 0.3, desc,
+    generated: true
+  };
+}
+
+function ensureBountyBoard() {
+  // Always keep at least 8 available bounties on the board
+  const available = BOUNTIES.filter(b => !ST.activeBounties.includes(b.id) && !ST.completedBounties.includes(b.id));
+  if (available.length < 8) {
+    const tier = Math.min(5, 1 + Math.floor(ST.completedBounties.length / 5));
+    const needed = 8 - available.length;
+    for (let i = 0; i < needed; i++) {
+      BOUNTIES.push(generateBounty(tier));
+    }
+  }
+}
+
+// ===== REGIONS =====
+const REGIONS = {
+  dusty_flats: { name: 'Dusty Flats', x: 20, y: 60, w: 40, h: 30, color: '#c4a55a', danger: 1, town: { x: 35, y: 72, name: 'Dusty Springs' } },
+  red_rock: { name: 'Red Rock Canyon', x: 70, y: 20, w: 35, h: 35, color: '#b85c3a', danger: 2, town: { x: 85, y: 35, name: 'Red Rock' } },
+  coyote_valley: { name: 'Coyote Valley', x: 60, y: 70, w: 40, h: 30, color: '#a89050', danger: 2, town: { x: 78, y: 82, name: 'Coyote Creek' } },
+  devils_pass: { name: "Devil's Pass", x: 120, y: 30, w: 30, h: 35, color: '#8b4513', danger: 3, town: { x: 133, y: 45, name: "Devil's Crossing" } },
+  ghost_town: { name: 'Ghost Town', x: 110, y: 80, w: 30, h: 25, color: '#7a7060', danger: 3, town: { x: 123, y: 90, name: 'Hollowville' } },
+  fort_justice: { name: 'Fort Justice', x: 20, y: 20, w: 30, h: 25, color: '#8a9060', danger: 1, town: { x: 32, y: 30, name: 'Fort Justice' } },
+  sunset_mesa: { name: 'Sunset Mesa', x: 155, y: 70, w: 35, h: 35, color: '#cc6633', danger: 4, town: { x: 170, y: 85, name: 'Mesa Point' } },
+  black_river: { name: 'Black River', x: 155, y: 20, w: 35, h: 35, color: '#3d2b1a', danger: 5, town: { x: 170, y: 35, name: 'Blackwater' } },
+};
+
+// ===== TOWN BUILDINGS =====
+const BUILDING_TYPES = ['sheriff', 'saloon', 'store', 'gunsmith', 'stable', 'bank', 'hotel'];
+const BUILDING_COLORS = {
+  sheriff: '#8b7355', saloon: '#9b6b3d', store: '#a08050',
+  gunsmith: '#706050', stable: '#8b7040', bank: '#7a6a5a', hotel: '#9a7a5a'
+};
+const BUILDING_LABELS = {
+  sheriff: "SHERIFF", saloon: "SALOON", store: "STORE",
+  gunsmith: "GUNSMITH", stable: "STABLE", bank: "BANK", hotel: "HOTEL"
+};
+
+// ===== GAME STATE =====
+let ST = {
+  // Auth
+  username: null, isGuest: true,
+  // Player
+  x: 35 * TILE + 16, y: 72 * TILE + 16,
+  health: 100, maxHealth: 100,
+  stamina: 100, maxStamina: 100,
+  speed: 2.5, baseSpeed: 2.5,
+  gold: 50, bankGold: 0,
+  reputation: 0, // -100 to 100
+  // Weapons
+  weapons: ['revolver'],
+  currentWeapon: 0,
+  ammo: { pistol: 36, rifle: 24, shell: 10, explosive: 0, none: 999 },
+  weaponMag: {}, // current mag ammo per weapon
+  weaponUpgrades: {}, // weapon -> tier (0-3)
+  reloading: false, reloadTimer: 0,
+  lastShot: 0,
+  // Horse
+  horse: null, // horse object or null
+  mounted: false,
+  horseX: 0, horseY: 0,
+  horseHealth: 0, horseMaxHealth: 0,
+  // Bounties
+  activeBounties: [], // bounty ids
+  completedBounties: [],
+  spawnedTargets: [], // { bountyId, x, y, health, maxHealth, alive, captured, ... }
+  // Upgrades
+  healthUpgrades: 0, staminaUpgrades: 0, drawSpeed: 0, thickSkin: 0,
+  eagleEye: false, tracker: false,
+  // Outfits
+  hat: 0, coat: 0, boots: 0,
+  // Day/night
+  dayTime: 300, // 0-600 (10 min cycle), start at noon
+  // Combat
+  dodging: false, dodgeTimer: 0, dodgeCooldown: 0,
+  dodgeDirX: 0, dodgeDirY: 0,
+  invincible: false,
+  // World
+  enemies: [],
+  bullets: [],
+  particles: [],
+  pickups: [],
+  npcs: [],
+  tumbleweeds: [],
+  // UI
+  menuOpen: null,
+  facing: 0, // angle in radians
+  // Movement
+  sprinting: false,
+  // Gangs cleared
+  gangsCleared: [],
+  // Admin
+  godMode: false,
+  adminVisible: false,
+  // Save
+  lastSave: 0,
+  // Step counter for footsteps
+  stepCounter: 0,
+  gallopCounter: 0,
+};
+
+// Initialize weapon mags
+function initWeaponMags() {
+  WEAPONS.forEach(w => {
+    if (!ST.weaponMag[w.id]) ST.weaponMag[w.id] = w.magSize;
+  });
+}
+initWeaponMags();
+
+// ===== MAP GENERATION =====
+let mapTiles = []; // 2D array [y][x] = tile type
+let mapCollision = []; // 2D array [y][x] = true if solid
+let buildings = []; // { x, y, w, h, type, region, label }
+
+function generateMap() {
+  mapTiles = [];
+  mapCollision = [];
+  buildings = [];
+
+  // Fill with desert
+  for (let y = 0; y < MAP_H; y++) {
+    mapTiles[y] = [];
+    mapCollision[y] = [];
+    for (let x = 0; x < MAP_W; x++) {
+      mapTiles[y][x] = 'desert';
+      mapCollision[y][x] = false;
+    }
+  }
+
+  // Paint regions
+  for (const [rid, r] of Object.entries(REGIONS)) {
+    for (let y = r.y; y < r.y + r.h && y < MAP_H; y++) {
+      for (let x = r.x; x < r.x + r.w && x < MAP_W; x++) {
+        mapTiles[y][x] = rid;
+      }
+    }
+  }
+
+  // Roads between towns (simple horizontal/vertical paths)
+  const townList = Object.values(REGIONS).map(r => r.town);
+  for (let i = 0; i < townList.length; i++) {
+    for (let j = i + 1; j < townList.length; j++) {
+      const a = townList[i], b = townList[j];
+      const dist = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+      if (dist < 80) {
+        // Draw road
+        let cx = a.x, cy = a.y;
+        while (cx !== b.x) {
+          if (cy >= 0 && cy < MAP_H && cx >= 0 && cx < MAP_W) mapTiles[cy][cx] = 'road';
+          cx += cx < b.x ? 1 : -1;
+        }
+        while (cy !== b.y) {
+          if (cy >= 0 && cy < MAP_H && cx >= 0 && cx < MAP_W) mapTiles[cy][cx] = 'road';
+          cy += cy < b.y ? 1 : -1;
+        }
+      }
+    }
+  }
+
+  // Place buildings in each town
+  for (const [rid, r] of Object.entries(REGIONS)) {
+    const tx = r.town.x, ty = r.town.y;
+    BUILDING_TYPES.forEach((bt, i) => {
+      const bx = tx - 3 + (i % 4) * 3;
+      const by = ty - 3 + Math.floor(i / 4) * 4;
+      const bw = 2, bh = 2;
+      buildings.push({ x: bx, y: by, w: bw, h: bh, type: bt, region: rid, label: BUILDING_LABELS[bt], townName: r.town.name });
+      // Mark collision
+      for (let yy = by; yy < by + bh; yy++) {
+        for (let xx = bx; xx < bx + bw; xx++) {
+          if (yy >= 0 && yy < MAP_H && xx >= 0 && xx < MAP_W) {
+            mapCollision[yy][xx] = true;
+            mapTiles[yy][xx] = 'building';
+          }
+        }
+      }
+    });
+  }
+
+  // Scatter obstacles: rocks, cacti
+  const rng = (a, b) => Math.floor(Math.random() * (b - a)) + a;
+  for (let i = 0; i < 600; i++) {
+    const ox = rng(2, MAP_W - 2), oy = rng(2, MAP_H - 2);
+    if (!mapCollision[oy][ox] && mapTiles[oy][ox] !== 'road' && mapTiles[oy][ox] !== 'building') {
+      mapTiles[oy][ox] = Math.random() < 0.5 ? 'rock' : 'cactus';
+      mapCollision[oy][ox] = true;
+    }
+  }
+
+  // Spawn tumbleweeds
+  ST.tumbleweeds = [];
+  for (let i = 0; i < 30; i++) {
+    ST.tumbleweeds.push({
+      x: rng(10, MAP_W * TILE - 10),
+      y: rng(10, MAP_H * TILE - 10),
+      vx: (Math.random() - 0.5) * 1.5,
+      vy: (Math.random() - 0.3) * 0.5,
+      size: 4 + Math.random() * 4,
+      rot: Math.random() * Math.PI * 2
+    });
+  }
+}
+
+// ===== CAMERA =====
+let cam = { x: 0, y: 0 };
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const minimapCanvas = document.getElementById('minimap-canvas');
+const minimapCtx = minimapCanvas.getContext('2d');
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// ===== INPUT =====
+const keys = {};
+let mouseX = 0, mouseY = 0;
+let mouseDown = false, rightMouseDown = false;
+let mouseWorldX = 0, mouseWorldY = 0;
+
+document.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === '0') toggleAdmin();
+  if (e.key === 'm' || e.key === 'M') toggleMinimap();
+  if (e.key === 'e' || e.key === 'E') handleInteract();
+  if (e.key === ' ') { e.preventDefault(); handleMountDismount(); }
+  if (e.key === 'r' || e.key === 'R') handleReload();
+  if (e.key === 'q' || e.key === 'Q') cycleWeapon(-1);
+  if (e.key === 'Tab') { e.preventDefault(); cycleWeapon(1); }
+  // Number keys for weapon selection
+  const num = parseInt(e.key);
+  if (num >= 1 && num <= 8) selectWeapon(num - 1);
+});
+document.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+document.addEventListener('mousemove', e => {
+  mouseX = e.clientX; mouseY = e.clientY;
+  mouseWorldX = e.clientX + cam.x;
+  mouseWorldY = e.clientY + cam.y;
+  // Update crosshair
+  const ch = document.getElementById('crosshair');
+  ch.style.left = (e.clientX - 12) + 'px';
+  ch.style.top = (e.clientY - 12) + 'px';
+});
+canvas.addEventListener('mousedown', e => {
+  if (e.button === 0) mouseDown = true;
+  if (e.button === 2) { rightMouseDown = true; handleDodge(); }
+});
+canvas.addEventListener('mouseup', e => {
+  if (e.button === 0) mouseDown = false;
+  if (e.button === 2) rightMouseDown = false;
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ===== TILE COLORS =====
+function getTileColor(tile, wx, wy) {
+  switch(tile) {
+    case 'desert': return '#c4a55a';
+    case 'road': return '#a09070';
+    case 'building': return '#5a4a3a';
+    case 'rock': return '#888070';
+    case 'cactus': return '#5a8040';
+    default:
+      // Region color
+      if (REGIONS[tile]) return REGIONS[tile].color;
+      return '#c4a55a';
+  }
+}
+
+// ===== DAY/NIGHT =====
+function getDaylightAlpha() {
+  // dayTime 0-600: 0=midnight, 150=dawn, 300=noon, 450=dusk, 600=midnight
+  const t = ST.dayTime;
+  if (t < 100) return 0.5; // deep night
+  if (t < 150) return 0.5 - (t - 100) / 100 * 0.5; // dawn
+  if (t < 450) return 0; // day
+  if (t < 500) return (t - 450) / 100 * 0.5; // dusk
+  return 0.5; // night
+}
+
+function getDayPhaseName() {
+  const t = ST.dayTime;
+  if (t < 100) return 'Night';
+  if (t < 200) return 'Dawn';
+  if (t < 400) return 'Day';
+  if (t < 500) return 'Dusk';
+  return 'Night';
+}
+
+// ===== RENDERING =====
+function render() {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Camera target
+  const targetCamX = ST.x - W / 2;
+  const targetCamY = ST.y - H / 2;
+  cam.x += (targetCamX - cam.x) * 0.08;
+  cam.y += (targetCamY - cam.y) * 0.08;
+  // Clamp
+  cam.x = Math.max(0, Math.min(MAP_W * TILE - W, cam.x));
+  cam.y = Math.max(0, Math.min(MAP_H * TILE - H, cam.y));
+
+  // Determine visible tile range
+  const startTX = Math.max(0, Math.floor(cam.x / TILE) - 1);
+  const startTY = Math.max(0, Math.floor(cam.y / TILE) - 1);
+  const endTX = Math.min(MAP_W, Math.ceil((cam.x + W) / TILE) + 1);
+  const endTY = Math.min(MAP_H, Math.ceil((cam.y + H) / TILE) + 1);
+
+  // Draw tiles
+  for (let ty = startTY; ty < endTY; ty++) {
+    for (let tx = startTX; tx < endTX; tx++) {
+      const tile = mapTiles[ty][tx];
+      const sx = tx * TILE - cam.x, sy = ty * TILE - cam.y;
+      ctx.fillStyle = getTileColor(tile, tx, ty);
+      ctx.fillRect(sx, sy, TILE + 1, TILE + 1);
+
+      // Add texture noise
+      if (tile !== 'building' && tile !== 'road') {
+        const hash = ((tx * 7 + ty * 13) & 0xFF) / 255;
+        ctx.fillStyle = `rgba(0,0,0,${hash * 0.08})`;
+        ctx.fillRect(sx, sy, TILE, TILE);
+      }
+    }
+  }
+
+  // Draw roads with dirt texture
+  for (let ty = startTY; ty < endTY; ty++) {
+    for (let tx = startTX; tx < endTX; tx++) {
+      if (mapTiles[ty][tx] === 'road') {
+        const sx = tx * TILE - cam.x, sy = ty * TILE - cam.y;
+        // Tire/wagon tracks
+        ctx.strokeStyle = '#8a7a60';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(sx + 10, sy); ctx.lineTo(sx + 10, sy + TILE);
+        ctx.moveTo(sx + 22, sy); ctx.lineTo(sx + 22, sy + TILE);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Draw rocks and cacti
+  for (let ty = startTY; ty < endTY; ty++) {
+    for (let tx = startTX; tx < endTX; tx++) {
+      const tile = mapTiles[ty][tx];
+      const sx = tx * TILE - cam.x + TILE/2, sy = ty * TILE - cam.y + TILE/2;
+      if (tile === 'rock') {
+        ctx.fillStyle = '#888070';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 12, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#999888';
+        ctx.beginPath();
+        ctx.ellipse(sx - 2, sy - 2, 8, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (tile === 'cactus') {
+        ctx.fillStyle = '#4a7030';
+        ctx.fillRect(sx - 3, sy - 12, 6, 24);
+        ctx.fillRect(sx - 10, sy - 6, 8, 5);
+        ctx.fillRect(sx + 2, sy - 3, 8, 5);
+        ctx.fillStyle = '#5a8840';
+        ctx.fillRect(sx - 2, sy - 11, 4, 22);
+      }
+    }
+  }
+
+  // Draw buildings
+  for (const b of buildings) {
+    const sx = b.x * TILE - cam.x, sy = b.y * TILE - cam.y;
+    const sw = b.w * TILE, sh = b.h * TILE;
+    if (sx + sw < -20 || sy + sh < -20 || sx > W + 20 || sy > H + 20) continue;
+
+    // Building body
+    ctx.fillStyle = BUILDING_COLORS[b.type] || '#8b7355';
+    ctx.fillRect(sx, sy, sw, sh);
+    // Roof
+    ctx.fillStyle = '#5a4030';
+    ctx.fillRect(sx - 2, sy - 4, sw + 4, 8);
+    // Door
+    ctx.fillStyle = '#3d2b1a';
+    ctx.fillRect(sx + sw/2 - 5, sy + sh - 10, 10, 10);
+    // Label
+    ctx.fillStyle = '#ffd700';
+    ctx.font = 'bold 9px Rajdhani';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.label, sx + sw/2, sy + sh/2 + 3);
+  }
+
+  // Draw tumbleweeds
+  for (const tw of ST.tumbleweeds) {
+    const sx = tw.x - cam.x, sy = tw.y - cam.y;
+    if (sx < -20 || sy < -20 || sx > W + 20 || sy > H + 20) continue;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(tw.rot);
+    ctx.strokeStyle = '#8b7355aa';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, tw.size, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * tw.size * 0.8, Math.sin(a) * tw.size * 0.8);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw pickups
+  for (const p of ST.pickups) {
+    const sx = p.x - cam.x, sy = p.y - cam.y;
+    if (sx < -30 || sy < -30 || sx > W + 30 || sy > H + 30) continue;
+    ctx.fillStyle = '#ffd700';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 9px Rajdhani';
+    ctx.textAlign = 'center';
+    ctx.fillText('$', sx, sy + 3);
+  }
+
+  // Draw horse (when dismounted)
+  if (ST.horse && !ST.mounted) {
+    const hsx = ST.horseX - cam.x, hsy = ST.horseY - cam.y;
+    if (hsx > -40 && hsy > -40 && hsx < W + 40 && hsy < H + 40) {
+      drawHorse(hsx, hsy, ST.facing, ST.horse);
+    }
+  }
+
+  // Draw enemies
+  for (const e of ST.enemies) {
+    if (!e.alive) continue;
+    const esx = e.x - cam.x, esy = e.y - cam.y;
+    if (esx < -40 || esy < -40 || esx > W + 40 || esy > H + 40) continue;
+    drawEnemy(esx, esy, e);
+  }
+
+  // Draw spawned bounty targets
+  for (const t of ST.spawnedTargets) {
+    if (!t.alive || t.captured) continue;
+    const tsx = t.x - cam.x, tsy = t.y - cam.y;
+    if (tsx < -40 || tsy < -40 || tsx > W + 40 || tsy > H + 40) continue;
+    drawBountyTarget(tsx, tsy, t);
+  }
+
+  // Draw NPCs
+  for (const npc of ST.npcs) {
+    const nx = npc.x - cam.x, ny = npc.y - cam.y;
+    if (nx < -30 || ny < -30 || nx > W + 30 || ny > H + 30) continue;
+    ctx.fillStyle = npc.color || '#c4a088';
+    ctx.fillRect(nx - 6, ny - 6, 12, 12);
+    // Hat
+    ctx.fillStyle = '#5a4030';
+    ctx.fillRect(nx - 8, ny - 10, 16, 4);
+    ctx.fillRect(nx - 4, ny - 14, 8, 5);
+  }
+
+  // Draw bullets
+  for (const b of ST.bullets) {
+    const bsx = b.x - cam.x, bsy = b.y - cam.y;
+    if (bsx < -10 || bsy < -10 || bsx > W + 10 || bsy > H + 10) continue;
+    if (b.thrown) {
+      // Dynamite
+      ctx.fillStyle = '#cc2200';
+      ctx.fillRect(bsx - 3, bsy - 5, 6, 10);
+      ctx.fillStyle = '#ffd700';
+      ctx.fillRect(bsx - 1, bsy - 7, 2, 3);
+    } else if (b.isLasso) {
+      ctx.strokeStyle = '#c4a55a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(bsx, bsy, 8, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = b.friendly ? '#ffd700' : '#ff4444';
+      ctx.beginPath();
+      ctx.arc(bsx, bsy, 2, 0, Math.PI * 2);
+      ctx.fill();
+      // Trail
+      ctx.strokeStyle = b.friendly ? '#ffd70044' : '#ff444444';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(bsx, bsy);
+      ctx.lineTo(bsx - b.vx * 3, bsy - b.vy * 3);
+      ctx.stroke();
+    }
+  }
+
+  // Draw player
+  const psx = ST.x - cam.x, psy = ST.y - cam.y;
+  if (ST.mounted && ST.horse) {
+    drawHorse(psx, psy, ST.facing, ST.horse, true);
+  }
+  drawPlayer(psx, psy);
+
+  // Draw particles
+  for (const p of ST.particles) {
+    const ppx = p.x - cam.x, ppy = p.y - cam.y;
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(ppx - p.size/2, ppy - p.size/2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+
+  // Day/night overlay
+  const nightAlpha = getDaylightAlpha();
+  if (nightAlpha > 0) {
+    ctx.fillStyle = `rgba(10,5,20,${nightAlpha})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Dusk/dawn tint
+  const t = ST.dayTime;
+  if ((t > 100 && t < 200) || (t > 400 && t < 500)) {
+    ctx.fillStyle = 'rgba(180,80,20,0.08)';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Muzzle flash
+  if (Date.now() - ST.lastShot < 60) {
+    ctx.fillStyle = '#ffd70088';
+    ctx.beginPath();
+    const fx = psx + Math.cos(ST.facing) * 16;
+    const fy = psy + Math.sin(ST.facing) * 16;
+    ctx.arc(fx, fy, 8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPlayer(sx, sy) {
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  if (ST.dodging) {
+    ctx.globalAlpha = 0.5;
+  }
+
+  // Body
+  ctx.fillStyle = ST.coat === 1 ? '#4a3520' : ST.coat === 2 ? '#2a2a2a' : '#6a5040';
+  ctx.fillRect(-7, -7, 14, 14);
+
+  // Hat
+  const hatColors = ['#5a3510', '#222', '#8b0000', '#ffd700'];
+  ctx.fillStyle = hatColors[ST.hat] || '#5a3510';
+  ctx.fillRect(-9, -11, 18, 5);
+  ctx.fillRect(-5, -15, 10, 5);
+
+  // Face direction indicator (gun)
+  ctx.strokeStyle = '#444';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(Math.cos(ST.facing) * 14, Math.sin(ST.facing) * 14);
+  ctx.stroke();
+
+  // Boots
+  const bootColors = ['#3a2510', '#1a1a1a', '#5a1010'];
+  ctx.fillStyle = bootColors[ST.boots] || '#3a2510';
+  ctx.fillRect(-6, 7, 5, 4);
+  ctx.fillRect(1, 7, 5, 4);
+
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawHorse(sx, sy, angle, horse, withRider) {
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(angle);
+
+  const colors = { mustang: '#8b6914', thoroughbred: '#3a1a0a', clydesdale: '#c4a060', arabian: '#f0e0c0', warhorse: '#2a2a2a' };
+  ctx.fillStyle = colors[horse.id] || '#8b6914';
+
+  // Body
+  ctx.fillRect(-12, -6, 24, 12);
+  // Head
+  ctx.fillRect(12, -4, 10, 8);
+  // Legs
+  ctx.fillStyle = '#3a2510';
+  ctx.fillRect(-10, 6, 3, 5);
+  ctx.fillRect(-4, 6, 3, 5);
+  ctx.fillRect(4, 6, 3, 5);
+  ctx.fillRect(10, 6, 3, 5);
+  // Tail
+  ctx.strokeStyle = colors[horse.id] || '#8b6914';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-12, 0);
+  ctx.quadraticCurveTo(-20, -5, -18, 5);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawEnemy(sx, sy, enemy) {
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  // Body
+  ctx.fillStyle = enemy.gang ? '#5a2020' : '#6a5a4a';
+  ctx.fillRect(-6, -6, 12, 12);
+  // Head
+  ctx.fillStyle = '#c4a088';
+  ctx.beginPath();
+  ctx.arc(0, -3, 5, 0, Math.PI * 2);
+  ctx.fill();
+  // Hat
+  ctx.fillStyle = '#333';
+  ctx.fillRect(-7, -10, 14, 4);
+
+  // Health bar (if eagle eye or damaged)
+  if (ST.eagleEye || enemy.health < enemy.maxHealth) {
+    const barW = 20, barH = 3;
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-barW/2, -16, barW, barH);
+    ctx.fillStyle = '#cc2222';
+    ctx.fillRect(-barW/2, -16, barW * (enemy.health / enemy.maxHealth), barH);
+  }
+
+  // Direction indicator
+  if (enemy.targetAngle !== undefined) {
+    ctx.strokeStyle = '#666';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(enemy.targetAngle) * 10, Math.sin(enemy.targetAngle) * 10);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawBountyTarget(sx, sy, target) {
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  // Glowing effect
+  ctx.shadowColor = '#ffd700';
+  ctx.shadowBlur = 10;
+
+  // Body (distinct from regular enemies)
+  ctx.fillStyle = '#8b0000';
+  ctx.fillRect(-7, -7, 14, 14);
+  // Head
+  ctx.fillStyle = '#d4a088';
+  ctx.beginPath();
+  ctx.arc(0, -4, 6, 0, Math.PI * 2);
+  ctx.fill();
+  // Hat
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(-8, -12, 16, 5);
+  ctx.fillRect(-5, -16, 10, 5);
+
+  ctx.shadowBlur = 0;
+
+  // WANTED marker
+  ctx.fillStyle = '#ffd700';
+  ctx.font = 'bold 10px Rajdhani';
+  ctx.textAlign = 'center';
+  ctx.fillText('WANTED', 0, -22);
+
+  // Health bar
+  const barW = 24, barH = 3;
+  ctx.fillStyle = '#333';
+  ctx.fillRect(-barW/2, -28, barW, barH);
+  ctx.fillStyle = '#cc2222';
+  ctx.fillRect(-barW/2, -28, barW * (target.health / target.maxHealth), barH);
+
+  // Name
+  const bounty = BOUNTIES.find(b => b.id === target.bountyId);
+  if (bounty) {
+    ctx.fillStyle = '#ffd700';
+    ctx.font = 'bold 9px Rajdhani';
+    ctx.fillText(bounty.alias, 0, -32);
+  }
+
+  // Direction indicator
+  if (target.targetAngle !== undefined) {
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(target.targetAngle) * 12, Math.sin(target.targetAngle) * 12);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+// ===== PARTICLES =====
+function spawnParticle(x, y, color, count, speed, size, life) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = Math.random() * speed;
+    ST.particles.push({
+      x, y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      color,
+      size: size * (0.5 + Math.random() * 0.5),
+      life: life || 1,
+      decay: 0.02 + Math.random() * 0.03
+    });
+  }
+}
+
+// ===== MINIMAP =====
+let minimapVisible = true;
+function toggleMinimap() { minimapVisible = !minimapVisible; }
+
+function renderMinimap() {
+  if (!minimapVisible) {
+    document.getElementById('hud-bottomright').style.display = 'none';
+    return;
+  }
+  document.getElementById('hud-bottomright').style.display = '';
+
+  const mw = 160, mh = 160;
+  const scale = mw / (MAP_W * TILE);
+  minimapCtx.fillStyle = '#1a0e06';
+  minimapCtx.fillRect(0, 0, mw, mh);
+
+  // Draw regions
+  for (const [rid, r] of Object.entries(REGIONS)) {
+    minimapCtx.fillStyle = r.color + '88';
+    minimapCtx.fillRect(r.x * TILE * scale, r.y * TILE * scale, r.w * TILE * scale, r.h * TILE * scale);
+  }
+
+  // Draw towns
+  for (const [rid, r] of Object.entries(REGIONS)) {
+    minimapCtx.fillStyle = '#ffd70088';
+    minimapCtx.fillRect(r.town.x * TILE * scale - 2, r.town.y * TILE * scale - 2, 4, 4);
+  }
+
+  // Draw enemies (red dots)
+  for (const e of ST.enemies) {
+    if (!e.alive) continue;
+    minimapCtx.fillStyle = '#ff4444';
+    minimapCtx.fillRect(e.x * scale - 1, e.y * scale - 1, 2, 2);
+  }
+
+  // Draw bounty targets
+  for (const t of ST.spawnedTargets) {
+    if (!t.alive || t.captured) continue;
+    minimapCtx.fillStyle = '#ffd700';
+    minimapCtx.fillRect(t.x * scale - 2, t.y * scale - 2, 4, 4);
+  }
+
+  // Draw horse
+  if (ST.horse && !ST.mounted) {
+    minimapCtx.fillStyle = '#8b6914';
+    minimapCtx.fillRect(ST.horseX * scale - 1, ST.horseY * scale - 1, 3, 3);
+  }
+
+  // Draw player (green dot)
+  minimapCtx.fillStyle = '#00ff00';
+  minimapCtx.fillRect(ST.x * scale - 2, ST.y * scale - 2, 4, 4);
+
+  // Bounty target direction arrows (if tracker)
+  if (ST.tracker) {
+    for (const t of ST.spawnedTargets) {
+      if (!t.alive || t.captured) continue;
+      const dx = t.x - ST.x, dy = t.y - ST.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > 500) {
+        const angle = Math.atan2(dy, dx);
+        const ax = ST.x * scale + Math.cos(angle) * 15;
+        const ay = ST.y * scale + Math.sin(angle) * 15;
+        minimapCtx.fillStyle = '#ffd700';
+        minimapCtx.beginPath();
+        minimapCtx.arc(ax, ay, 3, 0, Math.PI * 2);
+        minimapCtx.fill();
+      }
+    }
+  }
+}
+
+// ===== CROSSHAIR =====
+function drawCrosshair() {
+  const ch = document.getElementById('crosshair');
+  const chCanvas = document.createElement('canvas');
+  chCanvas.width = 24; chCanvas.height = 24;
+  const chCtx = chCanvas.getContext('2d');
+  chCtx.strokeStyle = '#ffd700';
+  chCtx.lineWidth = 1.5;
+  // Crosshair lines
+  chCtx.beginPath();
+  chCtx.moveTo(12, 3); chCtx.lineTo(12, 9);
+  chCtx.moveTo(12, 15); chCtx.lineTo(12, 21);
+  chCtx.moveTo(3, 12); chCtx.lineTo(9, 12);
+  chCtx.moveTo(15, 12); chCtx.lineTo(21, 12);
+  chCtx.stroke();
+  // Center dot
+  chCtx.fillStyle = '#ffd700';
+  chCtx.beginPath();
+  chCtx.arc(12, 12, 1.5, 0, Math.PI * 2);
+  chCtx.fill();
+  ch.style.backgroundImage = `url(${chCanvas.toDataURL()})`;
+  ch.style.backgroundSize = '24px 24px';
+}
+drawCrosshair();
+
+// ===== COLLISION =====
+function isSolid(px, py) {
+  const tx = Math.floor(px / TILE);
+  const ty = Math.floor(py / TILE);
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
+  return mapCollision[ty][tx];
+}
+
+function getRegionAt(px, py) {
+  const tx = Math.floor(px / TILE);
+  const ty = Math.floor(py / TILE);
+  for (const [rid, r] of Object.entries(REGIONS)) {
+    if (tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h) return rid;
+  }
+  return 'wilderness';
+}
+
+function getBuildingAt(px, py) {
+  const tx = Math.floor(px / TILE);
+  const ty = Math.floor(py / TILE);
+  for (const b of buildings) {
+    // Check if near door (bottom center of building)
+    const doorX = (b.x + b.w / 2) * TILE;
+    const doorY = (b.y + b.h) * TILE;
+    const dist = Math.sqrt((px - doorX) ** 2 + (py - doorY) ** 2);
+    if (dist < TILE * 2) return b;
+  }
+  return null;
+}
+
+// ===== UPDATE LOOP =====
+let lastTime = 0;
+let gameRunning = false;
+let windSound = null;
+let encounterCooldown = 0;
+let stepSoundTimer = 0;
+
+function update(dt) {
+  if (!gameRunning) return;
+  if (ST.menuOpen) return;
+
+  const dts = dt / 1000;
+
+  // Day/night cycle
+  ST.dayTime = (ST.dayTime + dts) % 600;
+
+  // Update player facing
+  mouseWorldX = mouseX + cam.x;
+  mouseWorldY = mouseY + cam.y;
+  ST.facing = Math.atan2(mouseWorldY - ST.y, mouseWorldX - ST.x);
+
+  // Movement
+  let dx = 0, dy = 0;
+  if (keys['w'] || keys['arrowup']) dy -= 1;
+  if (keys['s'] || keys['arrowdown']) dy += 1;
+  if (keys['a'] || keys['arrowleft']) dx -= 1;
+  if (keys['d'] || keys['arrowright']) dx += 1;
+
+  // Normalize
+  if (dx !== 0 && dy !== 0) { dx *= 0.707; dy *= 0.707; }
+
+  // Sprint
+  ST.sprinting = keys['shift'] && ST.stamina > 0 && (dx !== 0 || dy !== 0);
+  let speed = ST.baseSpeed;
+  if (ST.sprinting) {
+    speed *= 1.6;
+    ST.stamina = Math.max(0, ST.stamina - 20 * dts);
+  } else {
+    ST.stamina = Math.min(ST.maxStamina, ST.stamina + 8 * dts);
+  }
+
+  if (ST.mounted && ST.horse) {
+    speed = ST.horse.speed;
+    if (ST.sprinting) speed *= 1.3;
+  }
+
+  // Dodge
+  if (ST.dodging) {
+    ST.dodgeTimer -= dt;
+    dx = ST.dodgeDirX * 5;
+    dy = ST.dodgeDirY * 5;
+    speed = 1;
+    if (ST.dodgeTimer <= 0) {
+      ST.dodging = false;
+      ST.invincible = false;
+    }
+  }
+  if (ST.dodgeCooldown > 0) ST.dodgeCooldown -= dt;
+
+  // Apply movement
+  const mx = dx * speed;
+  const my = dy * speed;
+  const newX = ST.x + mx;
+  const newY = ST.y + my;
+
+  if (!isSolid(newX, ST.y)) ST.x = newX;
+  if (!isSolid(ST.x, newY)) ST.y = newY;
+
+  // Clamp to map
+  ST.x = Math.max(16, Math.min(MAP_W * TILE - 16, ST.x));
+  ST.y = Math.max(16, Math.min(MAP_H * TILE - 16, ST.y));
+
+  // Move horse with player when mounted
+  if (ST.mounted) {
+    ST.horseX = ST.x;
+    ST.horseY = ST.y;
+  }
+
+  // Sound effects for movement
+  if (dx !== 0 || dy !== 0) {
+    stepSoundTimer -= dt;
+    if (stepSoundTimer <= 0) {
+      if (ST.mounted) {
+        playSound('gallop', 0.05);
+        stepSoundTimer = 200;
+      } else {
+        playSound('footstep', 0.03);
+        stepSoundTimer = ST.sprinting ? 200 : 300;
+      }
+    }
+    // Dust particles when moving
+    if (Math.random() < 0.2) {
+      spawnParticle(ST.x, ST.y + 8, '#c4a55a44', 1, 0.5, 3, 0.5);
+    }
+  }
+
+  // Shooting
+  if (mouseDown && !ST.reloading) {
+    shoot();
+  }
+
+  // Reload timer
+  if (ST.reloading) {
+    ST.reloadTimer -= dt;
+    if (ST.reloadTimer <= 0) {
+      finishReload();
+    }
+  }
+
+  // Update bullets
+  updateBullets(dt);
+
+  // Update enemies
+  updateEnemies(dt);
+
+  // Update bounty targets
+  updateBountyTargets(dt);
+
+  // Update particles
+  ST.particles = ST.particles.filter(p => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life -= p.decay;
+    return p.life > 0;
+  });
+
+  // Update tumbleweeds
+  for (const tw of ST.tumbleweeds) {
+    tw.x += tw.vx;
+    tw.y += tw.vy;
+    tw.rot += 0.02;
+    if (tw.x < 0 || tw.x > MAP_W * TILE) tw.vx *= -1;
+    if (tw.y < 0 || tw.y > MAP_H * TILE) tw.vy *= -1;
+  }
+
+  // Update pickups
+  ST.pickups = ST.pickups.filter(p => {
+    const dist = Math.sqrt((ST.x - p.x) ** 2 + (ST.y - p.y) ** 2);
+    if (dist < 20) {
+      ST.gold += p.amount;
+      playSound('coin');
+      showToast(`+$${p.amount}`);
+      return false;
+    }
+    return true;
+  });
+
+  // Random encounters
+  encounterCooldown -= dt;
+  if (encounterCooldown <= 0 && (dx !== 0 || dy !== 0)) {
+    const region = getRegionAt(ST.x, ST.y);
+    if (region !== 'wilderness' && REGIONS[region]) {
+      const danger = REGIONS[region].danger;
+      if (Math.random() < 0.0005 * danger) {
+        triggerRandomEncounter(region);
+        encounterCooldown = 15000;
+      }
+    }
+  }
+
+  // Interaction prompt
+  const nearBuilding = getBuildingAt(ST.x, ST.y);
+  const prompt = document.getElementById('interact-prompt');
+  if (nearBuilding && !ST.mounted) {
+    prompt.style.display = '';
+    prompt.textContent = `Press E to enter ${nearBuilding.label}`;
+  } else if (ST.horse && !ST.mounted) {
+    const dist = Math.sqrt((ST.x - ST.horseX) ** 2 + (ST.y - ST.horseY) ** 2);
+    if (dist < 50) {
+      prompt.style.display = '';
+      prompt.textContent = 'Press SPACE to mount horse';
+    } else {
+      prompt.style.display = 'none';
+    }
+  } else if (ST.mounted) {
+    prompt.style.display = '';
+    prompt.textContent = 'Press SPACE to dismount';
+  } else {
+    prompt.style.display = 'none';
+  }
+
+  // Regen health slowly
+  if (ST.health < ST.maxHealth && ST.health > 0) {
+    ST.health = Math.min(ST.maxHealth, ST.health + 0.5 * dts);
+  }
+
+  // Check death
+  if (ST.health <= 0 && !ST.godMode) {
+    handleDeath();
+  }
+
+  // Auto-save every 60 seconds
+  if (Date.now() - ST.lastSave > 60000 && !ST.isGuest) {
+    saveGame();
+    ST.lastSave = Date.now();
+  }
+
+  // Update HUD
+  updateHUD();
+}
+
+// ===== SHOOTING =====
+function shoot() {
+  const weapon = WEAPONS[ST.currentWeapon];
+  if (!weapon) return;
+
+  const now = Date.now();
+  if (now - ST.lastShot < weapon.fireRate) return;
+
+  // Check ammo
+  if (weapon.ammoType !== 'none') {
+    if (!ST.weaponMag[weapon.id] || ST.weaponMag[weapon.id] <= 0) {
+      handleReload();
+      return;
+    }
+  }
+
+  ST.lastShot = now;
+
+  // Consume ammo
+  if (weapon.ammoType !== 'none') {
+    ST.weaponMag[weapon.id]--;
+  }
+
+  // Accuracy modifier
+  let accuracy = weapon.accuracy;
+  const tier = ST.weaponUpgrades[weapon.id] || 0;
+  accuracy = Math.min(1, accuracy + tier * 0.02);
+  if (ST.mounted) accuracy *= 0.85;
+  if (ST.sprinting) accuracy *= 0.9;
+
+  const spread = weapon.spread * (1 - (accuracy - 0.5));
+
+  // Determine projectile count
+  const pellets = weapon.pellets || 1;
+
+  for (let i = 0; i < pellets; i++) {
+    const angle = ST.facing + (Math.random() - 0.5) * spread;
+    const spd = weapon.projSpeed;
+
+    ST.bullets.push({
+      x: ST.x + Math.cos(ST.facing) * 14,
+      y: ST.y + Math.sin(ST.facing) * 14,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      damage: weapon.damage + (tier * 5),
+      range: weapon.range,
+      traveled: 0,
+      friendly: true,
+      thrown: weapon.thrown || false,
+      isLasso: weapon.capture || false,
+      aoe: weapon.aoe || 0,
+    });
+  }
+
+  playSound(weapon.sound);
+
+  // Muzzle flash particle
+  spawnParticle(ST.x + Math.cos(ST.facing) * 14, ST.y + Math.sin(ST.facing) * 14, '#ffd700', 3, 2, 2, 0.3);
+
+  // Auto-reload when empty
+  if (weapon.ammoType !== 'none' && ST.weaponMag[weapon.id] <= 0) {
+    handleReload();
+  }
+}
+
+function handleReload() {
+  if (ST.reloading) return;
+  const weapon = WEAPONS[ST.currentWeapon];
+  if (!weapon || weapon.ammoType === 'none') return;
+  if (ST.weaponMag[weapon.id] >= weapon.magSize) return;
+  if (ST.ammo[weapon.ammoType] <= 0 && weapon.ammoType !== 'none') {
+    showToast('No ammo!');
+    return;
+  }
+
+  ST.reloading = true;
+  const tier = ST.weaponUpgrades[weapon.id] || 0;
+  ST.reloadTimer = weapon.reloadTime * (1 - tier * 0.1);
+  playSound('reload');
+}
+
+function finishReload() {
+  const weapon = WEAPONS[ST.currentWeapon];
+  if (!weapon) return;
+
+  const needed = weapon.magSize - (ST.weaponMag[weapon.id] || 0);
+  const available = Math.min(needed, ST.ammo[weapon.ammoType] || 999);
+  ST.weaponMag[weapon.id] = (ST.weaponMag[weapon.id] || 0) + available;
+  if (weapon.ammoType !== 'none' && weapon.ammoType !== 'explosive') {
+    // Don't subtract for infinite ammo types
+  }
+  // Actually subtract ammo for limited types
+  if (weapon.ammoType !== 'none') {
+    ST.ammo[weapon.ammoType] = Math.max(0, (ST.ammo[weapon.ammoType] || 0) - available);
+  }
+
+  ST.reloading = false;
+}
+
+function cycleWeapon(dir) {
+  ST.reloading = false;
+  const owned = ST.weapons;
+  let idx = owned.indexOf(WEAPONS[ST.currentWeapon].id);
+  idx = ((idx + dir) % owned.length + owned.length) % owned.length;
+  const wid = owned[idx];
+  ST.currentWeapon = WEAPONS.findIndex(w => w.id === wid);
+  if (ST.currentWeapon < 0) ST.currentWeapon = 0;
+}
+
+function selectWeapon(idx) {
+  if (idx < ST.weapons.length) {
+    ST.reloading = false;
+    const wid = ST.weapons[idx];
+    ST.currentWeapon = WEAPONS.findIndex(w => w.id === wid);
+    if (ST.currentWeapon < 0) ST.currentWeapon = 0;
+  }
+}
+
+// ===== BULLETS =====
+function updateBullets(dt) {
+  ST.bullets = ST.bullets.filter(b => {
+    b.x += b.vx;
+    b.y += b.vy;
+    b.traveled += Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+
+    // Range check
+    if (b.traveled > b.range) {
+      if (b.thrown && b.aoe) {
+        // Dynamite explosion
+        explode(b.x, b.y, b.aoe, b.damage, b.friendly);
+      }
+      return false;
+    }
+
+    // Wall collision
+    if (isSolid(b.x, b.y)) {
+      if (b.thrown && b.aoe) explode(b.x, b.y, b.aoe, b.damage, b.friendly);
+      return false;
+    }
+
+    if (b.friendly) {
+      // Hit enemies
+      for (const e of ST.enemies) {
+        if (!e.alive) continue;
+        const dist = Math.sqrt((b.x - e.x) ** 2 + (b.y - e.y) ** 2);
+        if (dist < 14) {
+          if (b.thrown && b.aoe) {
+            explode(b.x, b.y, b.aoe, b.damage, true);
+            return false;
+          }
+          const headshot = Math.random() < 0.15;
+          let dmg = b.damage * (headshot ? 2 : 1);
+          e.health -= dmg;
+          spawnParticle(e.x, e.y, '#cc2222', 3, 2, 2, 0.5);
+          if (headshot) showToast('HEADSHOT!');
+          if (e.health <= 0) {
+            e.alive = false;
+            dropLoot(e.x, e.y, e.gang ? 15 : 5);
+            ST.reputation = Math.min(100, ST.reputation + 1);
+          }
+          return false;
+        }
+      }
+      // Hit bounty targets
+      for (const t of ST.spawnedTargets) {
+        if (!t.alive || t.captured) continue;
+        const dist = Math.sqrt((b.x - t.x) ** 2 + (b.y - t.y) ** 2);
+        if (dist < 16) {
+          if (b.isLasso) {
+            // Capture!
+            t.captured = true;
+            showToast(`${BOUNTIES.find(bb => bb.id === t.bountyId).alias} captured alive!`);
+            playSound('lasso');
+            return false;
+          }
+          if (b.thrown && b.aoe) {
+            explode(b.x, b.y, b.aoe, b.damage, true);
+            return false;
+          }
+          const headshot = Math.random() < 0.1;
+          let dmg = b.damage * (headshot ? 2 : 1);
+          t.health -= dmg;
+          spawnParticle(t.x, t.y, '#cc2222', 3, 2, 2, 0.5);
+          if (headshot) showToast('HEADSHOT!');
+          if (t.health <= 0) {
+            t.alive = false;
+            showToast(`${BOUNTIES.find(bb => bb.id === t.bountyId).alias} killed!`);
+          }
+          return false;
+        }
+      }
+    } else {
+      // Hit player
+      const dist = Math.sqrt((b.x - ST.x) ** 2 + (b.y - ST.y) ** 2);
+      if (dist < 12) {
+        if (!ST.invincible && !ST.godMode) {
+          let dmg = b.damage;
+          // Thick skin reduction
+          dmg *= (1 - ST.thickSkin * 0.1);
+          // War horse reduction
+          if (ST.mounted && ST.horse && ST.horse.id === 'warhorse') dmg *= 0.85;
+          // Cover check (near rock)
+          const nearCover = checkCover(ST.x, ST.y);
+          if (nearCover) dmg *= 0.5;
+
+          ST.health -= dmg;
+          playSound('hurt');
+          spawnParticle(ST.x, ST.y, '#cc2222', 5, 3, 3, 0.5);
+        }
+        return false;
+      }
+    }
+
+    return true;
+  });
+}
+
+function explode(x, y, radius, damage, friendly) {
+  playSound('dynamite');
+  spawnParticle(x, y, '#ff6600', 20, 5, 4, 1);
+  spawnParticle(x, y, '#ffd700', 10, 4, 3, 0.8);
+  spawnParticle(x, y, '#333333', 15, 3, 5, 1.2);
+
+  // Damage in radius
+  if (friendly) {
+    for (const e of ST.enemies) {
+      if (!e.alive) continue;
+      const dist = Math.sqrt((x - e.x) ** 2 + (y - e.y) ** 2);
+      if (dist < radius) {
+        e.health -= damage * (1 - dist / radius);
+        if (e.health <= 0) { e.alive = false; dropLoot(e.x, e.y, 10); }
+      }
+    }
+    for (const t of ST.spawnedTargets) {
+      if (!t.alive || t.captured) continue;
+      const dist = Math.sqrt((x - t.x) ** 2 + (y - t.y) ** 2);
+      if (dist < radius) {
+        t.health -= damage * (1 - dist / radius);
+        if (t.health <= 0) { t.alive = false; }
+      }
+    }
+  }
+  // Player damage from own explosives
+  const pdist = Math.sqrt((x - ST.x) ** 2 + (y - ST.y) ** 2);
+  if (pdist < radius && !ST.godMode) {
+    ST.health -= damage * 0.3 * (1 - pdist / radius);
+  }
+}
+
+function checkCover(px, py) {
+  // Check if any rock/cactus is between player and nearest enemy
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dy = -2; dy <= 2; dy++) {
+      const tx = Math.floor(px / TILE) + dx;
+      const ty = Math.floor(py / TILE) + dy;
+      if (tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H) {
+        const tile = mapTiles[ty][tx];
+        if ((tile === 'rock' || tile === 'cactus') && Math.abs(dx) + Math.abs(dy) <= 2) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function dropLoot(x, y, maxGold) {
+  const amount = Math.floor(Math.random() * maxGold) + 1;
+  ST.pickups.push({ x, y, amount });
+}
+
+// ===== ENEMIES =====
+function spawnEnemy(x, y, health, damage, gang, speed) {
+  ST.enemies.push({
+    x, y, health, maxHealth: health, damage: damage || 8,
+    alive: true, gang: gang || null,
+    speed: speed || 1.2,
+    state: 'patrol', // patrol, chase, shoot, flee, cover
+    targetAngle: Math.random() * Math.PI * 2,
+    patrolAngle: Math.random() * Math.PI * 2,
+    shootTimer: 0,
+    stateTimer: 0,
+    originX: x, originY: y,
+  });
+}
+
+function spawnRegionEnemies() {
+  for (const [rid, r] of Object.entries(REGIONS)) {
+    const count = r.danger * 3;
+    for (let i = 0; i < count; i++) {
+      const ex = (r.x + 2 + Math.random() * (r.w - 4)) * TILE;
+      const ey = (r.y + 2 + Math.random() * (r.h - 4)) * TILE;
+      if (!isSolid(ex, ey)) {
+        const gang = rid === 'devils_pass' ? 'scorpions' : rid === 'black_river' ? 'black_river' : rid === 'ghost_town' ? 'ghost_riders' : rid === 'sunset_mesa' ? 'mesa_raiders' : null;
+        const hp = 30 + r.danger * 20;
+        const dmg = 5 + r.danger * 3;
+        spawnEnemy(ex, ey, hp, dmg, gang, 1 + r.danger * 0.2);
+      }
+    }
+  }
+}
+
+function updateEnemies(dt) {
+  const dts = dt / 1000;
+
+  for (const e of ST.enemies) {
+    if (!e.alive) continue;
+
+    const distToPlayer = Math.sqrt((e.x - ST.x) ** 2 + (e.y - ST.y) ** 2);
+    const angleToPlayer = Math.atan2(ST.y - e.y, ST.x - e.x);
+
+    e.stateTimer -= dt;
+
+    switch(e.state) {
+      case 'patrol':
+        // Wander near origin
+        if (e.stateTimer <= 0) {
+          e.patrolAngle = Math.random() * Math.PI * 2;
+          e.stateTimer = 2000 + Math.random() * 3000;
+        }
+        const pmx = Math.cos(e.patrolAngle) * e.speed * 0.3;
+        const pmy = Math.sin(e.patrolAngle) * e.speed * 0.3;
+        if (!isSolid(e.x + pmx, e.y + pmy)) {
+          e.x += pmx; e.y += pmy;
+        }
+        // Detect player
+        if (distToPlayer < 250) {
+          e.state = 'chase';
+          e.stateTimer = 500;
+        }
+        break;
+
+      case 'chase':
+        e.targetAngle = angleToPlayer;
+        const cmx = Math.cos(angleToPlayer) * e.speed;
+        const cmy = Math.sin(angleToPlayer) * e.speed;
+        if (!isSolid(e.x + cmx, e.y + cmy)) {
+          e.x += cmx; e.y += cmy;
+        }
+        if (distToPlayer < 200) {
+          e.state = 'shoot';
+          e.shootTimer = 500 + Math.random() * 500;
+        }
+        if (distToPlayer > 400) {
+          e.state = 'patrol';
+        }
+        // Flee when low health
+        if (e.health < e.maxHealth * 0.2) {
+          e.state = 'flee';
+        }
+        break;
+
+      case 'shoot':
+        e.targetAngle = angleToPlayer;
+        e.shootTimer -= dt;
+        if (e.shootTimer <= 0) {
+          // Shoot at player
+          const spread = 0.15;
+          const angle = angleToPlayer + (Math.random() - 0.5) * spread;
+          ST.bullets.push({
+            x: e.x, y: e.y,
+            vx: Math.cos(angle) * 8,
+            vy: Math.sin(angle) * 8,
+            damage: e.damage,
+            range: 300,
+            traveled: 0,
+            friendly: false,
+          });
+          playSound('revolver', 0.1);
+          e.shootTimer = 800 + Math.random() * 600;
+        }
+        // Move to cover sometimes
+        if (Math.random() < 0.005) {
+          e.state = 'cover';
+          e.stateTimer = 1500;
+          e.patrolAngle = angleToPlayer + (Math.random() < 0.5 ? 1.5 : -1.5);
+        }
+        if (distToPlayer > 300) e.state = 'chase';
+        if (distToPlayer < 60) {
+          // Too close, back up
+          const bx = -Math.cos(angleToPlayer) * e.speed;
+          const by = -Math.sin(angleToPlayer) * e.speed;
+          if (!isSolid(e.x + bx, e.y + by)) { e.x += bx; e.y += by; }
+        }
+        if (e.health < e.maxHealth * 0.2) e.state = 'flee';
+        break;
+
+      case 'cover':
+        // Move perpendicular to player
+        const cvx = Math.cos(e.patrolAngle) * e.speed * 1.5;
+        const cvy = Math.sin(e.patrolAngle) * e.speed * 1.5;
+        if (!isSolid(e.x + cvx, e.y + cvy)) { e.x += cvx; e.y += cvy; }
+        e.targetAngle = angleToPlayer;
+        if (e.stateTimer <= 0) e.state = 'shoot';
+        break;
+
+      case 'flee':
+        const fx = -Math.cos(angleToPlayer) * e.speed * 1.3;
+        const fy = -Math.sin(angleToPlayer) * e.speed * 1.3;
+        if (!isSolid(e.x + fx, e.y + fy)) { e.x += fx; e.y += fy; }
+        if (distToPlayer > 400) e.state = 'patrol';
+        break;
+    }
+
+    // Keep near origin (don't wander too far)
+    const distFromOrigin = Math.sqrt((e.x - e.originX) ** 2 + (e.y - e.originY) ** 2);
+    if (distFromOrigin > 500 && e.state === 'patrol') {
+      e.patrolAngle = Math.atan2(e.originY - e.y, e.originX - e.x);
+    }
+  }
+}
+
+// ===== BOUNTY TARGETS =====
+function spawnBountyTarget(bountyId) {
+  const bounty = BOUNTIES.find(b => b.id === bountyId);
+  if (!bounty) return;
+  const region = REGIONS[bounty.region];
+  if (!region) return;
+
+  let tx, ty;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    tx = (region.x + 3 + Math.random() * (region.w - 6)) * TILE;
+    ty = (region.y + 3 + Math.random() * (region.h - 6)) * TILE;
+    if (!isSolid(tx, ty)) break;
+  }
+
+  const hp = 50 + bounty.difficulty * 40;
+
+  ST.spawnedTargets.push({
+    bountyId,
+    x: tx, y: ty,
+    health: hp, maxHealth: hp,
+    alive: true, captured: false,
+    speed: 1.2 + bounty.difficulty * 0.2,
+    state: 'patrol',
+    targetAngle: Math.random() * Math.PI * 2,
+    patrolAngle: Math.random() * Math.PI * 2,
+    shootTimer: 0,
+    stateTimer: 0,
+    originX: tx, originY: ty,
+    damage: 8 + bounty.difficulty * 4,
+  });
+}
+
+function updateBountyTargets(dt) {
+  for (const t of ST.spawnedTargets) {
+    if (!t.alive || t.captured) continue;
+
+    const distToPlayer = Math.sqrt((t.x - ST.x) ** 2 + (t.y - ST.y) ** 2);
+    const angleToPlayer = Math.atan2(ST.y - t.y, ST.x - t.x);
+
+    t.stateTimer -= dt;
+
+    // Similar AI to enemies but smarter
+    switch(t.state) {
+      case 'patrol':
+        if (t.stateTimer <= 0) {
+          t.patrolAngle = Math.random() * Math.PI * 2;
+          t.stateTimer = 1500 + Math.random() * 2000;
+        }
+        const pmx = Math.cos(t.patrolAngle) * t.speed * 0.4;
+        const pmy = Math.sin(t.patrolAngle) * t.speed * 0.4;
+        if (!isSolid(t.x + pmx, t.y + pmy)) { t.x += pmx; t.y += pmy; }
+        if (distToPlayer < 300) {
+          t.state = 'fight';
+          t.shootTimer = 300;
+        }
+        break;
+
+      case 'fight':
+        t.targetAngle = angleToPlayer;
+        t.shootTimer -= dt;
+
+        // Strafe
+        if (Math.random() < 0.02) {
+          t.patrolAngle = angleToPlayer + (Math.random() < 0.5 ? 1.5 : -1.5);
+        }
+        const sx = Math.cos(t.patrolAngle || angleToPlayer) * t.speed * 0.8;
+        const sy = Math.sin(t.patrolAngle || angleToPlayer) * t.speed * 0.8;
+        if (!isSolid(t.x + sx, t.y + sy)) { t.x += sx; t.y += sy; }
+
+        // Shoot
+        if (t.shootTimer <= 0 && distToPlayer < 300) {
+          const spread = 0.12;
+          const angle = angleToPlayer + (Math.random() - 0.5) * spread;
+          ST.bullets.push({
+            x: t.x, y: t.y,
+            vx: Math.cos(angle) * 9,
+            vy: Math.sin(angle) * 9,
+            damage: t.damage,
+            range: 350,
+            traveled: 0,
+            friendly: false,
+          });
+          playSound('revolver', 0.15);
+          t.shootTimer = 600 + Math.random() * 400;
+        }
+
+        if (distToPlayer > 400) t.state = 'patrol';
+        if (t.health < t.maxHealth * 0.3) {
+          t.state = 'flee';
+          t.stateTimer = 3000;
+        }
+        break;
+
+      case 'flee':
+        const fx = -Math.cos(angleToPlayer) * t.speed * 1.5;
+        const fy = -Math.sin(angleToPlayer) * t.speed * 1.5;
+        if (!isSolid(t.x + fx, t.y + fy)) { t.x += fx; t.y += fy; }
+        t.stateTimer -= dt;
+        if (t.stateTimer <= 0) t.state = 'fight';
+        if (distToPlayer > 500) t.state = 'patrol';
+        break;
+    }
+  }
+}
+
+// ===== INTERACTIONS =====
+function handleInteract() {
+  if (ST.menuOpen) return;
+
+  const building = getBuildingAt(ST.x, ST.y);
+  if (!building || ST.mounted) return;
+
+  initAudio();
+
+  switch(building.type) {
+    case 'sheriff': openSheriffMenu(building); break;
+    case 'saloon': openSaloonMenu(building); break;
+    case 'store': openStoreMenu(building); break;
+    case 'gunsmith': openGunsmithMenu(building); break;
+    case 'stable': openStableMenu(building); break;
+    case 'bank': openBankMenu(building); break;
+    case 'hotel': openHotelMenu(building); break;
+  }
+}
+
+function handleMountDismount() {
+  if (ST.mounted) {
+    ST.mounted = false;
+    ST.horseX = ST.x + Math.cos(ST.facing) * 30;
+    ST.horseY = ST.y + Math.sin(ST.facing) * 30;
+    return;
+  }
+  if (ST.horse) {
+    const dist = Math.sqrt((ST.x - ST.horseX) ** 2 + (ST.y - ST.horseY) ** 2);
+    if (dist < 50) {
+      ST.mounted = true;
+    }
+  }
+}
+
+function handleDodge() {
+  if (ST.dodging || ST.dodgeCooldown > 0) return;
+
+  let dx = 0, dy = 0;
+  if (keys['w']) dy -= 1;
+  if (keys['s']) dy += 1;
+  if (keys['a']) dx -= 1;
+  if (keys['d']) dx += 1;
+  if (dx === 0 && dy === 0) {
+    // Dodge away from cursor
+    dx = -Math.cos(ST.facing);
+    dy = -Math.sin(ST.facing);
+  }
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len > 0) { dx /= len; dy /= len; }
+
+  ST.dodging = true;
+  ST.invincible = true;
+  ST.dodgeDirX = dx;
+  ST.dodgeDirY = dy;
+  ST.dodgeTimer = 200 - ST.drawSpeed * 20;
+  ST.dodgeCooldown = 2000;
+  ST.stamina = Math.max(0, ST.stamina - 15);
+
+  spawnParticle(ST.x, ST.y, '#c4a55a88', 5, 2, 3, 0.5);
+}
+
+function handleDeath() {
+  ST.health = 0;
+  playSound('death');
+  showToast('YOU DIED - Respawning...');
+
+  // Lose some gold
+  const lost = Math.floor(ST.gold * 0.1);
+  ST.gold -= lost;
+
+  // Respawn at nearest town
+  setTimeout(() => {
+    let nearestTown = null, nearestDist = Infinity;
+    for (const [rid, r] of Object.entries(REGIONS)) {
+      const tx = r.town.x * TILE, ty = r.town.y * TILE;
+      const dist = Math.sqrt((ST.x - tx) ** 2 + (ST.y - ty) ** 2);
+      if (dist < nearestDist) { nearestDist = dist; nearestTown = r.town; }
+    }
+    if (nearestTown) {
+      ST.x = nearestTown.x * TILE;
+      ST.y = nearestTown.y * TILE;
+    }
+    ST.health = ST.maxHealth * 0.5;
+    ST.stamina = ST.maxStamina;
+  }, 2000);
+}
+
+// ===== RANDOM ENCOUNTERS =====
+function triggerRandomEncounter(region) {
+  const encounters = [
+    'ambush', 'stagecoach', 'wounded', 'rattlesnake', 'wagon', 'duel', 'poster'
+  ];
+  const enc = encounters[Math.floor(Math.random() * encounters.length)];
+
+  switch(enc) {
+    case 'ambush':
+      showToast('AMBUSH! Bandits attack!');
+      for (let i = 0; i < 3 + REGIONS[region].danger; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 150 + Math.random() * 100;
+        spawnEnemy(
+          ST.x + Math.cos(angle) * dist,
+          ST.y + Math.sin(angle) * dist,
+          30 + REGIONS[region].danger * 15,
+          5 + REGIONS[region].danger * 2,
+          null, 1.5
+        );
+      }
+      break;
+    case 'stagecoach':
+      showToast('A stagecoach is being robbed nearby!');
+      for (let i = 0; i < 2; i++) {
+        spawnEnemy(ST.x + 200 + Math.random() * 100, ST.y + (Math.random() - 0.5) * 100, 40, 8, null, 1.3);
+      }
+      ST.pickups.push({ x: ST.x + 250, y: ST.y, amount: 30 + Math.floor(Math.random() * 30) });
+      break;
+    case 'wounded':
+      showToast('You find a wounded traveler. They offer a reward.');
+      ST.gold += 15;
+      ST.reputation = Math.min(100, ST.reputation + 3);
+      playSound('coin');
+      break;
+    case 'rattlesnake':
+      showToast('Rattlesnakes! Watch your step!');
+      if (!ST.godMode) ST.health -= 10;
+      playSound('hurt');
+      break;
+    case 'wagon':
+      showToast('An abandoned wagon with supplies!');
+      ST.pickups.push({ x: ST.x + 50, y: ST.y + 30, amount: 20 });
+      // Random ammo
+      ST.ammo.pistol += 6;
+      ST.ammo.rifle += 4;
+      break;
+    case 'duel':
+      showToast('A stranger challenges you to a duel!');
+      setTimeout(() => startDuel('Mysterious Stranger', 300, 30), 1000);
+      break;
+    case 'poster':
+      showToast('A wanted poster blows past in the wind.');
+      ensureBountyBoard();
+      const available = BOUNTIES.filter(b => !ST.activeBounties.includes(b.id) && !ST.completedBounties.includes(b.id));
+      if (available.length > 0) {
+        const b = available[Math.floor(Math.random() * available.length)];
+        showToast(`Wanted: ${b.alias} - $${b.reward}`);
+      }
+      break;
+  }
+}
+
+// ===== DUEL SYSTEM =====
+function startDuel(opponentName, reactionTimeMs, reward) {
+  const overlay = document.getElementById('duel-overlay');
+  overlay.classList.add('active');
+  overlay.style.display = 'flex';
+  ST.menuOpen = 'duel';
+
+  overlay.innerHTML = `
+    <div style="color:#ffd700;font-size:24px;margin-bottom:40px">${opponentName}</div>
+    <div class="duel-text" id="duel-msg">GET READY...</div>
+    <div style="color:#a0805a;font-size:16px;margin-top:20px" id="duel-sub">Click when you see DRAW!</div>
+  `;
+
+  const delay = 1500 + Math.random() * 2500;
+  let drawTime = null;
+  let duelDone = false;
+
+  const clickHandler = () => {
+    if (duelDone) return;
+    if (!drawTime) {
+      // Too early!
+      duelDone = true;
+      document.getElementById('duel-msg').textContent = 'TOO EARLY!';
+      document.getElementById('duel-msg').style.color = '#ff4444';
+      document.getElementById('duel-sub').textContent = 'You drew too soon. You lose.';
+      if (!ST.godMode) ST.health -= 30;
+      playSound('hurt');
+      setTimeout(() => closeDuel(overlay, clickHandler), 2000);
+      return;
+    }
+    duelDone = true;
+    const reaction = Date.now() - drawTime;
+    const msg = document.getElementById('duel-msg');
+    const sub = document.getElementById('duel-sub');
+
+    if (reaction < 200) {
+      msg.textContent = 'PERFECT DRAW!';
+      msg.style.color = '#ffd700';
+      sub.textContent = `${reaction}ms - You shot first! +$${reward}`;
+      ST.gold += reward;
+      ST.reputation = Math.min(100, ST.reputation + 5);
+      playSound('revolver');
+    } else if (reaction < 400) {
+      msg.textContent = 'GOOD DRAW!';
+      msg.style.color = '#ccaa44';
+      sub.textContent = `${reaction}ms - You win! +$${Math.floor(reward * 0.7)}`;
+      ST.gold += Math.floor(reward * 0.7);
+      ST.reputation = Math.min(100, ST.reputation + 3);
+      playSound('revolver');
+    } else if (reaction < 600) {
+      msg.textContent = 'CLOSE CALL!';
+      msg.style.color = '#cc8844';
+      sub.textContent = `${reaction}ms - You barely win. +$${Math.floor(reward * 0.4)}`;
+      ST.gold += Math.floor(reward * 0.4);
+      playSound('revolver');
+    } else {
+      msg.textContent = 'TOO SLOW!';
+      msg.style.color = '#ff4444';
+      sub.textContent = `${reaction}ms - You got shot!`;
+      if (!ST.godMode) ST.health -= 35;
+      playSound('hurt');
+    }
+
+    setTimeout(() => closeDuel(overlay, clickHandler), 2500);
+  };
+
+  overlay.addEventListener('click', clickHandler);
+
+  setTimeout(() => {
+    if (duelDone) return;
+    drawTime = Date.now();
+    document.getElementById('duel-msg').textContent = 'DRAW!';
+    document.getElementById('duel-msg').style.color = '#ff0000';
+    playSound('draw');
+
+    // AI reaction
+    setTimeout(() => {
+      if (!duelDone) {
+        duelDone = true;
+        document.getElementById('duel-msg').textContent = 'TOO SLOW!';
+        document.getElementById('duel-msg').style.color = '#ff4444';
+        document.getElementById('duel-sub').textContent = 'You hesitated too long!';
+        if (!ST.godMode) ST.health -= 35;
+        playSound('hurt');
+        setTimeout(() => closeDuel(overlay, clickHandler), 2000);
+      }
+    }, reactionTimeMs + Math.random() * 200);
+  }, delay);
+}
+
+function closeDuel(overlay, handler) {
+  overlay.classList.remove('active');
+  overlay.style.display = 'none';
+  overlay.removeEventListener('click', handler);
+  ST.menuOpen = null;
+}
+
+// ===== MENUS =====
+function openMenu(id) {
+  ST.menuOpen = id;
+  document.getElementById(id).classList.add('active');
+}
+
+function closeMenu(id) {
+  ST.menuOpen = null;
+  document.getElementById(id).classList.remove('active');
+}
+
+// Sheriff Menu
+function openSheriffMenu(building) {
+  openMenu('sheriff-menu');
+  const body = document.getElementById('sheriff-body');
+
+  // Generate new bounties if board is running low
+  ensureBountyBoard();
+
+  // Check for completed bounties to turn in
+  let turnInHTML = '';
+  for (const t of ST.spawnedTargets) {
+    if (t.alive === false || t.captured) {
+      const bounty = BOUNTIES.find(b => b.id === t.bountyId);
+      if (bounty && ST.activeBounties.includes(bounty.id)) {
+        const aliveBonus = t.captured && bounty.alive_bonus;
+        const reward = aliveBonus ? Math.floor(bounty.reward * 1.5) : bounty.reward;
+        const status = t.captured ? 'CAPTURED ALIVE' : 'DEAD';
+        turnInHTML += `
+          <div class="bounty-card active" onclick="turnInBounty(${bounty.id}, ${reward})">
+            <span class="bounty-reward">$${reward}</span>
+            <div class="bounty-name">${bounty.name}</div>
+            <div class="bounty-details">${status} ${aliveBonus ? '(+50% ALIVE BONUS!)' : ''}</div>
+            <button class="bounty-accept-btn">COLLECT REWARD</button>
+          </div>
+        `;
+      }
+    }
+  }
+
+  if (turnInHTML) {
+    turnInHTML = '<div style="color:#ffd700;font-size:18px;margin-bottom:10px;font-family:Rye,cursive">TURN IN BOUNTIES</div>' + turnInHTML + '<hr style="border-color:#66553344;margin:20px 0">';
+  }
+
+  // Available bounties
+  let bountyHTML = '';
+  const available = BOUNTIES.filter(b => !ST.activeBounties.includes(b.id) && !ST.completedBounties.includes(b.id));
+
+  for (const b of available) {
+    const stars = '★'.repeat(b.difficulty) + '☆'.repeat(5 - b.difficulty);
+    const aliveText = b.alive_bonus ? ' | ALIVE BONUS +50%' : '';
+    bountyHTML += `
+      <div class="bounty-card">
+        <span class="bounty-reward">$${b.reward}</span>
+        <div class="bounty-name">${b.name}</div>
+        <div class="bounty-alias">"${b.alias}"</div>
+        <div class="bounty-details">
+          Crime: ${b.crime}<br>
+          Last seen: ${REGIONS[b.region]?.name || 'Unknown'}<br>
+          <span class="bounty-stars">${stars}</span>${aliveText}
+        </div>
+        <div style="font-size:12px;color:#997755;margin-top:4px">${b.desc}</div>
+        ${ST.activeBounties.length < 3 ? `<button class="bounty-accept-btn" onclick="acceptBounty(${b.id})">ACCEPT BOUNTY</button>` : '<div style="color:#ff4444;font-size:12px;margin-top:6px">Max 3 active bounties</div>'}
+      </div>
+    `;
+  }
+
+  // Active bounties
+  let activeHTML = '';
+  for (const bid of ST.activeBounties) {
+    const b = BOUNTIES.find(bb => bb.id === bid);
+    if (b) {
+      activeHTML += `
+        <div class="bounty-card active">
+          <span class="bounty-reward">$${b.reward}</span>
+          <div class="bounty-name">${b.name} <span style="color:#ffd700;font-size:12px">ACTIVE</span></div>
+          <div class="bounty-details">Last seen: ${REGIONS[b.region]?.name || 'Unknown'}</div>
+          <button class="bounty-accept-btn" onclick="abandonBounty(${b.id})" style="background:#444">ABANDON</button>
+        </div>
+      `;
+    }
+  }
+
+  body.innerHTML = turnInHTML +
+    (activeHTML ? '<div style="color:#ffd700;font-size:18px;margin-bottom:10px;font-family:Rye,cursive">ACTIVE BOUNTIES</div>' + activeHTML + '<hr style="border-color:#66553344;margin:20px 0">' : '') +
+    '<div style="color:#ffd700;font-size:18px;margin-bottom:10px;font-family:Rye,cursive">AVAILABLE BOUNTIES</div>' +
+    (bountyHTML || '<div style="color:#997755">No more bounties available. Check back later.</div>');
+}
+
+function acceptBounty(id) {
+  if (ST.activeBounties.length >= 3) return;
+  if (ST.activeBounties.includes(id)) return;
+  ST.activeBounties.push(id);
+  spawnBountyTarget(id);
+  showToast('Bounty accepted!');
+  playSound('coin');
+  closeMenu('sheriff-menu');
+}
+
+function abandonBounty(id) {
+  ST.activeBounties = ST.activeBounties.filter(b => b !== id);
+  ST.spawnedTargets = ST.spawnedTargets.filter(t => t.bountyId !== id);
+  showToast('Bounty abandoned.');
+  closeMenu('sheriff-menu');
+}
+
+function turnInBounty(id, reward) {
+  ST.gold += reward;
+  ST.reputation = Math.min(100, ST.reputation + 5);
+  ST.activeBounties = ST.activeBounties.filter(b => b !== id);
+  ST.completedBounties.push(id);
+  ST.spawnedTargets = ST.spawnedTargets.filter(t => t.bountyId !== id);
+  showToast(`Bounty collected! +$${reward}`);
+  playSound('coin');
+  closeMenu('sheriff-menu');
+}
+
+// Saloon Menu
+function openSaloonMenu(building) {
+  openMenu('saloon-menu');
+  const body = document.getElementById('saloon-body');
+
+  const rumors = [
+    "I heard there's gold hidden in the Ghost Town cemetery...",
+    "The Black River Boys have been recruiting. Watch yourself out there.",
+    "A stranger was asking about you at the saloon in Red Rock.",
+    "They say the Phantom Rider can't be killed by normal bullets.",
+    "The Colonel's been fortifying Blackwater. Something big is coming.",
+    "Old prospector found a mine up in Red Rock Canyon. Didn't live to tell about it.",
+    "Mesa Raiders hit another caravan last night. Roads ain't safe.",
+    "Sheriff's got a fat bounty on Widow Maker Kane. $5000 dead.",
+  ];
+  const rumor = rumors[Math.floor(Math.random() * rumors.length)];
+
+  body.innerHTML = `
+    <div style="color:#a0805a;font-size:14px;margin-bottom:20px;font-style:italic">"${rumor}" — the bartender says</div>
+    <div class="shop-item" onclick="saloonRest()">
+      <div class="shop-item-info">
+        <div class="shop-item-name">Rest & Drink</div>
+        <div class="shop-item-desc">Restore health to full</div>
+      </div>
+      <div class="shop-item-price">$5</div>
+      <button class="shop-buy-btn">REST</button>
+    </div>
+    <div class="shop-item" onclick="openPoker()">
+      <div class="shop-item-info">
+        <div class="shop-item-name">Poker Table</div>
+        <div class="shop-item-desc">Try your luck at cards</div>
+      </div>
+      <button class="shop-buy-btn">PLAY</button>
+    </div>
+    <div class="shop-item" onclick="saloonPiano()">
+      <div class="shop-item-info">
+        <div class="shop-item-name">Listen to Piano</div>
+        <div class="shop-item-desc">Enjoy a tune</div>
+      </div>
+      <button class="shop-buy-btn">LISTEN</button>
+    </div>
+  `;
+}
+
+function saloonRest() {
+  if (ST.gold < 5) { showToast('Not enough gold!'); return; }
+  ST.gold -= 5;
+  ST.health = ST.maxHealth;
+  ST.stamina = ST.maxStamina;
+  showToast('Fully rested!');
+  playSound('coin');
+}
+
+function saloonPiano() {
+  playSound('piano');
+  showToast('A lively tune fills the saloon...');
+}
+
+// General Store Menu
+function openStoreMenu(building) {
+  openMenu('store-menu');
+  document.getElementById('store-title').textContent = 'GENERAL STORE';
+  const body = document.getElementById('store-body');
+
+  const items = [
+    { name: 'Pistol Ammo (12)', desc: 'For revolvers and derringers', price: 10, action: () => { ST.ammo.pistol += 12; } },
+    { name: 'Rifle Ammo (8)', desc: 'For repeaters and scoped rifles', price: 15, action: () => { ST.ammo.rifle += 8; } },
+    { name: 'Shotgun Shells (6)', desc: 'For shotguns', price: 12, action: () => { ST.ammo.shell += 6; } },
+    { name: 'Dynamite (3)', desc: 'Explosive charges', price: 50, action: () => { ST.ammo.explosive += 3; } },
+    { name: 'Medicine', desc: 'Restore 50 health', price: 20, action: () => { ST.health = Math.min(ST.maxHealth, ST.health + 50); } },
+    { name: 'Health Tonic', desc: '+25 max health (0/3)', price: 500, action: () => {
+      if (ST.healthUpgrades >= 3) { showToast('Already maxed!'); return; }
+      ST.healthUpgrades++; ST.maxHealth += 25; ST.health += 25;
+    }, check: () => ST.healthUpgrades < 3 },
+    { name: 'Stamina Tonic', desc: '+25 max stamina (0/3)', price: 500, action: () => {
+      if (ST.staminaUpgrades >= 3) { showToast('Already maxed!'); return; }
+      ST.staminaUpgrades++; ST.maxStamina += 25; ST.stamina += 25;
+    }, check: () => ST.staminaUpgrades < 3 },
+    { name: 'Quick Draw Gloves', desc: 'Faster shooting after dodge', price: 800, action: () => {
+      if (ST.drawSpeed >= 3) { showToast('Already maxed!'); return; }
+      ST.drawSpeed++;
+    }, check: () => ST.drawSpeed < 3 },
+    { name: 'Thick Skin Vest', desc: '-10% damage taken per level (0/3)', price: 1000, action: () => {
+      if (ST.thickSkin >= 3) { showToast('Already maxed!'); return; }
+      ST.thickSkin++;
+    }, check: () => ST.thickSkin < 3 },
+    { name: 'Eagle Eye', desc: 'Show enemy health bars', price: 600, action: () => { ST.eagleEye = true; }, check: () => !ST.eagleEye },
+    { name: 'Tracker Badge', desc: 'Bounties shown on minimap', price: 800, action: () => { ST.tracker = true; }, check: () => !ST.tracker },
+  ];
+
+  // Hats
+  const hats = [
+    { name: 'Black Hat', price: 100, idx: 1 },
+    { name: 'Red Bandana Hat', price: 200, idx: 2 },
+    { name: 'Golden Hat', price: 1000, idx: 3 },
+  ];
+  const coats = [
+    { name: 'Dark Duster', price: 150, idx: 1 },
+    { name: 'Black Coat', price: 300, idx: 2 },
+  ];
+  const bootsList = [
+    { name: 'Black Boots', price: 100, idx: 1 },
+    { name: 'Red Boots', price: 200, idx: 2 },
+  ];
+
+  let html = '<div style="color:#ffd700;font-size:16px;margin-bottom:8px">SUPPLIES & UPGRADES</div>';
+  for (const item of items) {
+    if (item.check && !item.check()) continue;
+    html += `
+      <div class="shop-item">
+        <div class="shop-item-info">
+          <div class="shop-item-name">${item.name}</div>
+          <div class="shop-item-desc">${item.desc}</div>
+        </div>
+        <div class="shop-item-price">$${item.price}</div>
+        <button class="shop-buy-btn" onclick="buyStoreItem('${item.name}', ${item.price})">BUY</button>
+      </div>
+    `;
+  }
+
+  html += '<div style="color:#ffd700;font-size:16px;margin:16px 0 8px">OUTFITS</div>';
+  for (const h of hats) {
+    html += `<div class="shop-item"><div class="shop-item-info"><div class="shop-item-name">${h.name}</div></div><div class="shop-item-price">$${h.price}</div><button class="shop-buy-btn" onclick="buyOutfit('hat',${h.idx},${h.price})">BUY</button></div>`;
+  }
+  for (const c of coats) {
+    html += `<div class="shop-item"><div class="shop-item-info"><div class="shop-item-name">${c.name}</div></div><div class="shop-item-price">$${c.price}</div><button class="shop-buy-btn" onclick="buyOutfit('coat',${c.idx},${c.price})">BUY</button></div>`;
+  }
+  for (const b of bootsList) {
+    html += `<div class="shop-item"><div class="shop-item-info"><div class="shop-item-name">${b.name}</div></div><div class="shop-item-price">$${b.price}</div><button class="shop-buy-btn" onclick="buyOutfit('boots',${b.idx},${b.price})">BUY</button></div>`;
+  }
+
+  body.innerHTML = html;
+
+  // Store item definitions for purchase
+  window._storeItems = items;
+}
+
+function buyStoreItem(name, price) {
+  if (ST.gold < price) { showToast('Not enough gold!'); return; }
+  const item = window._storeItems.find(i => i.name === name);
+  if (!item) return;
+  if (item.check && !item.check()) { showToast('Already purchased!'); return; }
+  ST.gold -= price;
+  item.action();
+  playSound('coin');
+  showToast(`Bought ${name}!`);
+  // Refresh menu
+  const building = getBuildingAt(ST.x, ST.y);
+  if (building) openStoreMenu(building);
+}
+
+function buyOutfit(type, idx, price) {
+  if (ST.gold < price) { showToast('Not enough gold!'); return; }
+  ST.gold -= price;
+  ST[type] = idx;
+  playSound('coin');
+  showToast('New outfit equipped!');
+}
+
+// Gunsmith Menu
+function openGunsmithMenu(building) {
+  openMenu('gunsmith-menu');
+  const body = document.getElementById('gunsmith-body');
+
+  let html = '<div style="color:#ffd700;font-size:16px;margin-bottom:8px">BUY WEAPONS</div>';
+
+  for (const w of WEAPONS) {
+    if (w.price === 0) continue; // Skip revolver (starting weapon)
+    const owned = ST.weapons.includes(w.id);
+    html += `
+      <div class="shop-item">
+        <div class="shop-item-info">
+          <div class="shop-item-name">${w.name} ${owned ? '(OWNED)' : ''}</div>
+          <div class="shop-item-desc">DMG: ${w.damage} | ROF: ${Math.round(1000/w.fireRate)}/s | MAG: ${w.magSize} | Range: ${w.range}</div>
+        </div>
+        ${owned ? '' : `<div class="shop-item-price">$${w.price}</div><button class="shop-buy-btn" onclick="buyWeapon('${w.id}')">BUY</button>`}
+      </div>
+    `;
+  }
+
+  html += '<div style="color:#ffd700;font-size:16px;margin:16px 0 8px">UPGRADE WEAPONS</div>';
+
+  for (const wid of ST.weapons) {
+    const w = WEAPONS.find(ww => ww.id === wid);
+    const tier = ST.weaponUpgrades[wid] || 0;
+    if (tier >= 3) {
+      html += `<div class="shop-item"><div class="shop-item-info"><div class="shop-item-name">${w.name} - MAX UPGRADED</div></div></div>`;
+      continue;
+    }
+    const prices = [500, 1500, 3000];
+    const price = prices[tier];
+    html += `
+      <div class="shop-item">
+        <div class="shop-item-info">
+          <div class="shop-item-name">${w.name} - Tier ${tier + 1}</div>
+          <div class="shop-item-desc">+5 damage, +2% accuracy, -10% reload time</div>
+        </div>
+        <div class="shop-item-price">$${price}</div>
+        <button class="shop-buy-btn" onclick="upgradeWeapon('${wid}', ${price})">UPGRADE</button>
+      </div>
+    `;
+  }
+
+  body.innerHTML = html;
+}
+
+function buyWeapon(id) {
+  const w = WEAPONS.find(ww => ww.id === id);
+  if (!w) return;
+  if (ST.weapons.includes(id)) { showToast('Already owned!'); return; }
+  if (ST.gold < w.price) { showToast('Not enough gold!'); return; }
+  ST.gold -= w.price;
+  ST.weapons.push(id);
+  ST.weaponMag[id] = w.magSize;
+  playSound('coin');
+  showToast(`Bought ${w.name}!`);
+  openGunsmithMenu();
+}
+
+function upgradeWeapon(id, price) {
+  if (ST.gold < price) { showToast('Not enough gold!'); return; }
+  const tier = ST.weaponUpgrades[id] || 0;
+  if (tier >= 3) return;
+  ST.gold -= price;
+  ST.weaponUpgrades[id] = tier + 1;
+  playSound('coin');
+  showToast('Weapon upgraded!');
+  openGunsmithMenu();
+}
+
+// Stable Menu
+function openStableMenu(building) {
+  openMenu('stable-menu');
+  const body = document.getElementById('stable-body');
+
+  let html = '';
+  if (ST.horse) {
+    html += `
+      <div style="color:#a0805a;margin-bottom:16px">
+        Current Horse: <span style="color:#ffd700">${ST.horse.name}</span><br>
+        Health: ${Math.round(ST.horseHealth)}/${ST.horseMaxHealth}
+      </div>
+    `;
+    if (ST.horseHealth < ST.horseMaxHealth) {
+      html += `<div class="shop-item" onclick="healHorse()"><div class="shop-item-info"><div class="shop-item-name">Heal Horse</div><div class="shop-item-desc">Restore horse health to full</div></div><div class="shop-item-price">$25</div><button class="shop-buy-btn">HEAL</button></div>`;
+    }
+  }
+
+  html += '<div style="color:#ffd700;font-size:16px;margin:12px 0 8px">HORSES FOR SALE</div>';
+
+  for (const h of HORSES) {
+    const owned = ST.horse && ST.horse.id === h.id;
+    html += `
+      <div class="shop-item">
+        <div class="shop-item-info">
+          <div class="shop-item-name">${h.name} ${owned ? '(CURRENT)' : ''}</div>
+          <div class="shop-item-desc">${h.desc} | Speed: ${h.speed} | HP: ${h.health}</div>
+        </div>
+        ${owned ? '' : `<div class="shop-item-price">$${h.price}</div><button class="shop-buy-btn" onclick="buyHorse('${h.id}')">BUY</button>`}
+      </div>
+    `;
+  }
+
+  body.innerHTML = html;
+}
+
+function buyHorse(id) {
+  const h = HORSES.find(hh => hh.id === id);
+  if (!h) return;
+  if (ST.gold < h.price) { showToast('Not enough gold!'); return; }
+  ST.gold -= h.price;
+  ST.horse = h;
+  ST.horseHealth = h.health;
+  ST.horseMaxHealth = h.health;
+  ST.horseX = ST.x + 30;
+  ST.horseY = ST.y;
+  ST.mounted = false;
+  playSound('coin');
+  showToast(`Bought ${h.name}!`);
+  closeMenu('stable-menu');
+}
+
+function healHorse() {
+  if (ST.gold < 25) { showToast('Not enough gold!'); return; }
+  ST.gold -= 25;
+  ST.horseHealth = ST.horseMaxHealth;
+  playSound('coin');
+  showToast('Horse healed!');
+  openStableMenu();
+}
+
+// Bank Menu
+function openBankMenu(building) {
+  openMenu('bank-menu');
+  const body = document.getElementById('bank-body');
+
+  body.innerHTML = `
+    <div style="color:#a0805a;margin-bottom:16px">
+      Gold on hand: <span style="color:#ffd700">$${ST.gold}</span><br>
+      Gold in bank: <span style="color:#ffd700">$${ST.bankGold}</span>
+    </div>
+    <div class="shop-item" onclick="bankDeposit(100)">
+      <div class="shop-item-info"><div class="shop-item-name">Deposit $100</div><div class="shop-item-desc">Keep your gold safe</div></div>
+      <button class="shop-buy-btn">DEPOSIT</button>
+    </div>
+    <div class="shop-item" onclick="bankDeposit(500)">
+      <div class="shop-item-info"><div class="shop-item-name">Deposit $500</div></div>
+      <button class="shop-buy-btn">DEPOSIT</button>
+    </div>
+    <div class="shop-item" onclick="bankDepositAll()">
+      <div class="shop-item-info"><div class="shop-item-name">Deposit All</div></div>
+      <button class="shop-buy-btn">DEPOSIT</button>
+    </div>
+    <div class="shop-item" onclick="bankWithdraw(100)">
+      <div class="shop-item-info"><div class="shop-item-name">Withdraw $100</div></div>
+      <button class="shop-buy-btn">WITHDRAW</button>
+    </div>
+    <div class="shop-item" onclick="bankWithdraw(500)">
+      <div class="shop-item-info"><div class="shop-item-name">Withdraw $500</div></div>
+      <button class="shop-buy-btn">WITHDRAW</button>
+    </div>
+    <div class="shop-item" onclick="bankWithdrawAll()">
+      <div class="shop-item-info"><div class="shop-item-name">Withdraw All</div></div>
+      <button class="shop-buy-btn">WITHDRAW</button>
+    </div>
+  `;
+}
+
+function bankDeposit(amount) {
+  const actual = Math.min(amount, ST.gold);
+  if (actual <= 0) { showToast('No gold to deposit!'); return; }
+  ST.gold -= actual;
+  ST.bankGold += actual;
+  playSound('coin');
+  showToast(`Deposited $${actual}`);
+  openBankMenu();
+}
+
+function bankDepositAll() { bankDeposit(ST.gold); }
+
+function bankWithdraw(amount) {
+  const actual = Math.min(amount, ST.bankGold);
+  if (actual <= 0) { showToast('No gold in bank!'); return; }
+  ST.bankGold -= actual;
+  ST.gold += actual;
+  playSound('coin');
+  showToast(`Withdrew $${actual}`);
+  openBankMenu();
+}
+
+function bankWithdrawAll() { bankWithdraw(ST.bankGold); }
+
+// Hotel Menu
+function openHotelMenu(building) {
+  openMenu('hotel-menu');
+  const body = document.getElementById('hotel-body');
+
+  body.innerHTML = `
+    <div class="shop-item" onclick="hotelRest()">
+      <div class="shop-item-info">
+        <div class="shop-item-name">Full Rest</div>
+        <div class="shop-item-desc">Restore all health and stamina, advance to morning</div>
+      </div>
+      <div class="shop-item-price">$10</div>
+      <button class="shop-buy-btn">REST</button>
+    </div>
+    <div class="shop-item" onclick="hotelSave()">
+      <div class="shop-item-info">
+        <div class="shop-item-name">Save Game</div>
+        <div class="shop-item-desc">${ST.isGuest ? 'Login required for cloud save' : 'Save progress to cloud'}</div>
+      </div>
+      <button class="shop-buy-btn">${ST.isGuest ? 'N/A' : 'SAVE'}</button>
+    </div>
+    <div style="color:#66553388;font-size:12px;margin-top:20px;text-align:center">
+      ${getDayPhaseName()} | Time of day: ${Math.round(ST.dayTime / 6)}%
+    </div>
+  `;
+}
+
+function hotelRest() {
+  if (ST.gold < 10) { showToast('Not enough gold!'); return; }
+  ST.gold -= 10;
+  ST.health = ST.maxHealth;
+  ST.stamina = ST.maxStamina;
+  ST.dayTime = 200; // Morning
+  playSound('coin');
+  showToast('Fully rested! Good morning.');
+}
+
+function hotelSave() {
+  if (ST.isGuest) { showToast('Login required!'); return; }
+  saveGame();
+  showToast('Game saved!');
+}
+
+// ===== POKER =====
+function openPoker() {
+  closeMenu('saloon-menu');
+  ST.menuOpen = 'poker';
+  const overlay = document.getElementById('poker-overlay');
+  overlay.classList.add('active');
+  overlay.style.display = 'flex';
+
+  const bet = Math.min(50, ST.gold);
+  if (bet < 5) {
+    overlay.innerHTML = `<div style="color:#ffd700;font-family:Rye,cursive;font-size:24px">Not enough gold to play!</div>
+      <button class="poker-btn" onclick="closePoker()" style="margin-top:20px">LEAVE</button>`;
+    return;
+  }
+
+  // Simple poker: draw 5 cards, opponent draws 5, highest hand wins
+  const suits = ['♠','♥','♦','♣'];
+  const ranks = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+  let deck = [];
+  for (const s of suits) for (const r of ranks) deck.push({ rank: r, suit: s, value: ranks.indexOf(r) + 2 });
+
+  // Shuffle
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+
+  const playerHand = deck.splice(0, 5);
+  const opponentHand = deck.splice(0, 5);
+
+  function handScore(hand) {
+    const vals = hand.map(c => c.value).sort((a,b) => b - a);
+    const suits = hand.map(c => c.suit);
+    const isFlush = suits.every(s => s === suits[0]);
+    const isStraight = vals[0] - vals[4] === 4 && new Set(vals).size === 5;
+
+    // Count values
+    const counts = {};
+    vals.forEach(v => counts[v] = (counts[v] || 0) + 1);
+    const groups = Object.values(counts).sort((a,b) => b - a);
+
+    if (isFlush && isStraight) return 800 + vals[0];
+    if (groups[0] === 4) return 700 + vals[0];
+    if (groups[0] === 3 && groups[1] === 2) return 600 + vals[0];
+    if (isFlush) return 500 + vals[0];
+    if (isStraight) return 400 + vals[0];
+    if (groups[0] === 3) return 300 + vals[0];
+    if (groups[0] === 2 && groups[1] === 2) return 200 + vals[0];
+    if (groups[0] === 2) return 100 + vals[0];
+    return vals[0];
+  }
+
+  function handName(score) {
+    if (score >= 800) return 'Straight Flush';
+    if (score >= 700) return 'Four of a Kind';
+    if (score >= 600) return 'Full House';
+    if (score >= 500) return 'Flush';
+    if (score >= 400) return 'Straight';
+    if (score >= 300) return 'Three of a Kind';
+    if (score >= 200) return 'Two Pair';
+    if (score >= 100) return 'Pair';
+    return 'High Card';
+  }
+
+  function cardHTML(card, facedown) {
+    if (facedown) return `<span class="poker-card facedown">?</span>`;
+    const isRed = card.suit === '♥' || card.suit === '♦';
+    return `<span class="poker-card${isRed ? ' red' : ''}">${card.rank}${card.suit}</span>`;
+  }
+
+  const pScore = handScore(playerHand);
+  const oScore = handScore(opponentHand);
+  const pName = handName(pScore);
+  const oName = handName(oScore);
+
+  let resultMsg, resultColor;
+  if (pScore > oScore) {
+    resultMsg = `You win! +$${bet}`;
+    resultColor = '#ffd700';
+    ST.gold += bet;
+  } else if (pScore < oScore) {
+    resultMsg = `You lose! -$${bet}`;
+    resultColor = '#ff4444';
+    ST.gold -= bet;
+  } else {
+    resultMsg = 'Draw! Push.';
+    resultColor = '#a0805a';
+  }
+
+  overlay.innerHTML = `
+    <div style="font-family:Rye,cursive;color:#ffd700;font-size:28px;margin-bottom:20px">POKER - Bet: $${bet}</div>
+    <div class="poker-table">
+      <div style="margin-bottom:20px">
+        <div style="color:#ccc;font-size:14px;margin-bottom:6px">Opponent's Hand (${oName})</div>
+        <div>${opponentHand.map(c => cardHTML(c)).join('')}</div>
+      </div>
+      <div style="color:#ffd700;font-size:12px;margin:10px 0">--- COMMUNITY ---</div>
+      <div>
+        <div style="color:#ccc;font-size:14px;margin-bottom:6px">Your Hand (${pName})</div>
+        <div>${playerHand.map(c => cardHTML(c)).join('')}</div>
+      </div>
+    </div>
+    <div style="color:${resultColor};font-family:Rye,cursive;font-size:22px;margin-top:16px">${resultMsg}</div>
+    <div style="margin-top:16px">
+      <button class="poker-btn" onclick="openPoker()">PLAY AGAIN</button>
+      <button class="poker-btn" onclick="closePoker()">LEAVE TABLE</button>
+    </div>
+  `;
+
+  playSound('coin');
+}
+
+function closePoker() {
+  const overlay = document.getElementById('poker-overlay');
+  overlay.classList.remove('active');
+  overlay.style.display = 'none';
+  ST.menuOpen = null;
+}
+
+// ===== HUD UPDATE =====
+function updateHUD() {
+  document.getElementById('health-bar').style.width = (ST.health / ST.maxHealth * 100) + '%';
+  document.getElementById('health-label').textContent = `HP ${Math.round(ST.health)}/${ST.maxHealth}`;
+  document.getElementById('stamina-bar').style.width = (ST.stamina / ST.maxStamina * 100) + '%';
+  document.getElementById('stamina-label').textContent = `STA ${Math.round(ST.stamina)}/${ST.maxStamina}`;
+  document.getElementById('gold-display').textContent = `$${ST.gold}`;
+  document.getElementById('rep-display').textContent = `Rep: ${ST.reputation} | ${getDayPhaseName()}`;
+
+  const weapon = WEAPONS[ST.currentWeapon];
+  if (weapon) {
+    document.getElementById('weapon-name').textContent = weapon.name;
+    const mag = ST.weaponMag[weapon.id] || 0;
+    const total = weapon.ammoType === 'none' ? '∞' : ST.ammo[weapon.ammoType];
+    document.getElementById('weapon-ammo').innerHTML = ST.reloading ? '<span style="color:#ffd700">RELOADING...</span>' : `${mag} <span>/ ${total}</span>`;
+  }
+
+  // Bounty display
+  let bountyText = '';
+  for (const bid of ST.activeBounties) {
+    const b = BOUNTIES.find(bb => bb.id === bid);
+    if (b) {
+      const target = ST.spawnedTargets.find(t => t.bountyId === bid);
+      let status = 'Tracking...';
+      if (target) {
+        if (target.captured) status = 'CAPTURED - Return to Sheriff!';
+        else if (!target.alive) status = 'DEAD - Return to Sheriff!';
+      }
+      bountyText += `${b.alias}: $${b.reward} - ${status}<br>`;
+    }
+  }
+  document.getElementById('bounty-display').innerHTML = bountyText;
+}
+
+// ===== TOAST =====
+function showToast(msg) {
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.textContent = msg;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 3000);
+}
+
+// ===== ADMIN PANEL =====
+function toggleAdmin() {
+  ST.adminVisible = !ST.adminVisible;
+  const panel = document.getElementById('admin-panel');
+  if (ST.adminVisible) {
+    panel.classList.add('active');
+    renderAdmin();
+  } else {
+    panel.classList.remove('active');
+  }
+}
+
+function renderAdmin() {
+  const panel = document.getElementById('admin-panel');
+  panel.innerHTML = `
+    <div style="width:100%;color:#ffd700;font-family:Rye,cursive;font-size:16px;margin-bottom:8px;text-align:center">ADMIN PANEL</div>
+    <button class="admin-btn ${ST.godMode ? 'on' : ''}" onclick="adminGodMode()">God Mode ${ST.godMode ? 'ON' : 'OFF'}</button>
+    <button class="admin-btn" onclick="adminGold()">+$10,000</button>
+    <button class="admin-btn" onclick="adminHealth()">Max Health</button>
+    <button class="admin-btn" onclick="adminAllWeapons()">All Weapons</button>
+    <button class="admin-btn" onclick="adminMaxAmmo()">Max Ammo</button>
+    <button class="admin-btn" onclick="adminFullUpgrades()">Full Upgrades</button>
+    <button class="admin-btn" onclick="adminBestHorse()">Best Horse</button>
+    <button class="admin-btn" onclick="adminMaxRep()">Max Reputation</button>
+    <button class="admin-btn" onclick="adminSpawnBounty()">Spawn Bounty</button>
+    <button class="admin-btn" onclick="adminTeleport()">Teleport to Town</button>
+  `;
+}
+
+function adminGodMode() { ST.godMode = !ST.godMode; showToast(`God Mode ${ST.godMode ? 'ON' : 'OFF'}`); renderAdmin(); }
+function adminGold() { ST.gold += 10000; playSound('coin'); showToast('+$10,000'); }
+function adminHealth() { ST.health = ST.maxHealth; ST.stamina = ST.maxStamina; showToast('Max health & stamina!'); }
+function adminAllWeapons() {
+  WEAPONS.forEach(w => { if (!ST.weapons.includes(w.id)) ST.weapons.push(w.id); ST.weaponMag[w.id] = w.magSize; });
+  showToast('All weapons unlocked!');
+}
+function adminMaxAmmo() {
+  ST.ammo = { pistol: 999, rifle: 999, shell: 999, explosive: 99, none: 999 };
+  showToast('Max ammo!');
+}
+function adminFullUpgrades() {
+  ST.healthUpgrades = 3; ST.maxHealth = 175; ST.health = 175;
+  ST.staminaUpgrades = 3; ST.maxStamina = 175; ST.stamina = 175;
+  ST.drawSpeed = 3; ST.thickSkin = 3;
+  ST.eagleEye = true; ST.tracker = true;
+  WEAPONS.forEach(w => ST.weaponUpgrades[w.id] = 3);
+  showToast('All upgrades maxed!');
+}
+function adminBestHorse() {
+  const h = HORSES[4]; // War Horse
+  ST.horse = h;
+  ST.horseHealth = h.health;
+  ST.horseMaxHealth = h.health;
+  ST.horseX = ST.x + 30; ST.horseY = ST.y;
+  showToast('War Horse acquired!');
+}
+function adminMaxRep() { ST.reputation = 100; showToast('Max reputation!'); }
+function adminSpawnBounty() {
+  const available = BOUNTIES.filter(b => !ST.activeBounties.includes(b.id) && !ST.completedBounties.includes(b.id));
+  if (available.length > 0) {
+    const b = available[0];
+    ST.activeBounties.push(b.id);
+    spawnBountyTarget(b.id);
+    showToast(`Bounty spawned: ${b.alias}`);
+  } else {
+    showToast('No more bounties available!');
+  }
+}
+function adminTeleport() {
+  // Cycle through towns
+  const towns = Object.values(REGIONS).map(r => r.town);
+  const idx = Math.floor(Math.random() * towns.length);
+  ST.x = towns[idx].x * TILE;
+  ST.y = towns[idx].y * TILE;
+  showToast(`Teleported to ${towns[idx].name}!`);
+}
+
+// ===== SAVE/LOAD =====
+function getSaveData() {
+  return {
+    x: ST.x, y: ST.y,
+    health: ST.health, maxHealth: ST.maxHealth,
+    stamina: ST.stamina, maxStamina: ST.maxStamina,
+    gold: ST.gold, bankGold: ST.bankGold,
+    reputation: ST.reputation,
+    weapons: ST.weapons,
+    currentWeapon: ST.currentWeapon,
+    ammo: ST.ammo,
+    weaponUpgrades: ST.weaponUpgrades,
+    horse: ST.horse ? ST.horse.id : null,
+    horseHealth: ST.horseHealth,
+    activeBounties: ST.activeBounties,
+    completedBounties: ST.completedBounties,
+    healthUpgrades: ST.healthUpgrades,
+    staminaUpgrades: ST.staminaUpgrades,
+    drawSpeed: ST.drawSpeed,
+    thickSkin: ST.thickSkin,
+    eagleEye: ST.eagleEye,
+    tracker: ST.tracker,
+    hat: ST.hat, coat: ST.coat, boots: ST.boots,
+    gangsCleared: ST.gangsCleared,
+    dayTime: ST.dayTime,
+  };
+}
+
+function loadSaveData(data) {
+  if (!data) return;
+  ST.x = data.x || ST.x;
+  ST.y = data.y || ST.y;
+  ST.health = data.health || 100;
+  ST.maxHealth = data.maxHealth || 100;
+  ST.stamina = data.stamina || 100;
+  ST.maxStamina = data.maxStamina || 100;
+  ST.gold = data.gold || 50;
+  ST.bankGold = data.bankGold || 0;
+  ST.reputation = data.reputation || 0;
+  ST.weapons = data.weapons || ['revolver'];
+  ST.currentWeapon = data.currentWeapon || 0;
+  ST.ammo = data.ammo || { pistol: 36, rifle: 24, shell: 10, explosive: 0, none: 999 };
+  ST.weaponUpgrades = data.weaponUpgrades || {};
+  if (data.horse) {
+    ST.horse = HORSES.find(h => h.id === data.horse) || null;
+    ST.horseHealth = data.horseHealth || (ST.horse ? ST.horse.health : 0);
+    ST.horseMaxHealth = ST.horse ? ST.horse.health : 0;
+    ST.horseX = ST.x + 30;
+    ST.horseY = ST.y;
+  }
+  ST.activeBounties = data.activeBounties || [];
+  ST.completedBounties = data.completedBounties || [];
+  ST.healthUpgrades = data.healthUpgrades || 0;
+  ST.staminaUpgrades = data.staminaUpgrades || 0;
+  ST.drawSpeed = data.drawSpeed || 0;
+  ST.thickSkin = data.thickSkin || 0;
+  ST.eagleEye = data.eagleEye || false;
+  ST.tracker = data.tracker || false;
+  ST.hat = data.hat || 0;
+  ST.coat = data.coat || 0;
+  ST.boots = data.boots || 0;
+  ST.gangsCleared = data.gangsCleared || [];
+  ST.dayTime = data.dayTime || 300;
+
+  initWeaponMags();
+
+  // Re-spawn active bounty targets
+  for (const bid of ST.activeBounties) {
+    if (!ST.spawnedTargets.find(t => t.bountyId === bid)) {
+      spawnBountyTarget(bid);
+    }
+  }
+}
+
+async function saveGame() {
+  if (ST.isGuest) return;
+  const pin = ST._pin;
+  if (!pin) return;
+  try {
+    await fetch(API_URL + '/account/save', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: ST.username,
+        pin: pin,
+        saveData: JSON.stringify(getSaveData())
+      })
+    });
+    ST.lastSave = Date.now();
+  } catch(e) { console.log('Save failed:', e); }
+}
+
+async function loadGame() {
+  if (ST.isGuest) return;
+  const pin = ST._pin;
+  if (!pin) return;
+  try {
+    const res = await fetch(API_URL + '/account/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: ST.username, pin: pin })
+    });
+    const json = await res.json();
+    if (res.ok && !json.error && json.saveData) {
+      const sd = typeof json.saveData === 'string' ? JSON.parse(json.saveData) : json.saveData;
+      if (sd) loadSaveData(sd);
+    }
+  } catch(e) { console.log('Load failed:', e); }
+}
+
+// ===== LOGIN =====
+async function handleLogin(isSignup) {
+  const user = document.getElementById('login-user').value.trim();
+  const pin = document.getElementById('login-pin').value.trim();
+  const msg = document.getElementById('login-msg');
+
+  if (!user || !pin) { msg.textContent = 'Enter username and pin'; return; }
+  if (pin.length < 4 || !/^\d+$/.test(pin)) { msg.textContent = 'Pin must be 4-8 digits'; return; }
+
+  msg.textContent = isSignup ? 'Creating account...' : 'Logging in...';
+  msg.style.color = '#a0805a';
+
+  try {
+    const endpoint = isSignup ? '/account/signup' : '/account/login';
+    const res = await fetch(API_URL + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: user, pin })
+    });
+    const json = await res.json();
+    if (res.ok && !json.error) {
+      ST.username = user;
+      ST._pin = pin;
+      ST.isGuest = false;
+      localStorage.setItem('dead_draw_creds', JSON.stringify({ username: user, pin: pin }));
+      msg.textContent = 'Success!';
+      msg.style.color = '#ffd700';
+      // Load cloud save data
+      if (json.saveData) {
+        try {
+          const sd = typeof json.saveData === 'string' ? JSON.parse(json.saveData) : json.saveData;
+          if (sd) loadSaveData(sd);
+        } catch(e) {}
+      }
+      startGame();
+    } else {
+      msg.textContent = json.error || 'Failed';
+      msg.style.color = '#ff4444';
+    }
+  } catch(e) {
+    msg.textContent = 'Connection error';
+    msg.style.color = '#ff4444';
+  }
+}
+
+function handleGuest() {
+  ST.isGuest = true;
+  ST.username = 'Guest';
+  startGame();
+}
+
+document.getElementById('btn-login').onclick = () => handleLogin(false);
+document.getElementById('btn-signup').onclick = () => handleLogin(true);
+document.getElementById('btn-guest').onclick = handleGuest;
+
+// Auto-login from saved credentials
+(function() {
+  try {
+    const creds = localStorage.getItem('dead_draw_creds');
+    if (creds) {
+      const c = JSON.parse(creds);
+      if (c.username && c.pin) {
+        ST.username = c.username;
+        ST._pin = c.pin;
+        ST.isGuest = false;
+        fetch(API_URL + '/account/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(c)
+        }).then(r => r.json()).then(data => {
+          if (!data.error && data.saveData) {
+            try { const sd = typeof data.saveData === 'string' ? JSON.parse(data.saveData) : data.saveData; if (sd) loadSaveData(sd); } catch(e) {}
+          }
+        }).catch(() => {});
+        startGame();
+        return;
+      }
+    }
+  } catch(e) {}
+})();
+document.getElementById('login-pin').addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(false); });
+
+// ===== GAME START =====
+function startGame() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('hud').style.display = '';
+
+  initAudio();
+  generateMap();
+  spawnRegionEnemies();
+  spawnTownNPCs();
+  initWeaponMags();
+
+  // Start wind ambient
+  windSound = playSound('wind');
+
+  // Re-spawn bounty targets from saved data
+  for (const bid of ST.activeBounties) {
+    if (!ST.spawnedTargets.find(t => t.bountyId === bid)) {
+      spawnBountyTarget(bid);
+    }
+  }
+
+  gameRunning = true;
+  lastTime = performance.now();
+  gameLoop();
+
+  showToast('Welcome to DEAD DRAW, partner.');
+}
+
+function spawnTownNPCs() {
+  ST.npcs = [];
+  for (const [rid, r] of Object.entries(REGIONS)) {
+    const tx = r.town.x * TILE, ty = r.town.y * TILE;
+    // Townsfolk
+    for (let i = 0; i < 3; i++) {
+      ST.npcs.push({
+        x: tx + (Math.random() - 0.5) * 80,
+        y: ty + (Math.random() - 0.5) * 80 + 40,
+        color: ['#c4a088', '#8b7060', '#d4b098'][i],
+        region: rid,
+      });
+    }
+  }
+}
+
+// ===== GAME LOOP =====
+function gameLoop(now) {
+  if (!gameRunning) return;
+  requestAnimationFrame(gameLoop);
+
+  const dt = Math.min(now - lastTime, 50); // Cap delta
+  lastTime = now;
+
+  update(dt);
+  render();
+  renderMinimap();
+}
+
+// ===== ENEMY RESPAWN =====
+setInterval(() => {
+  if (!gameRunning) return;
+  // Respawn enemies that are far from player
+  const aliveCount = ST.enemies.filter(e => e.alive).length;
+  if (aliveCount < 30) {
+    for (const [rid, r] of Object.entries(REGIONS)) {
+      const regionEnemies = ST.enemies.filter(e => e.alive &&
+        e.originX >= r.x * TILE && e.originX < (r.x + r.w) * TILE &&
+        e.originY >= r.y * TILE && e.originY < (r.y + r.h) * TILE
+      ).length;
+      if (regionEnemies < r.danger * 2) {
+        const ex = (r.x + 2 + Math.random() * (r.w - 4)) * TILE;
+        const ey = (r.y + 2 + Math.random() * (r.h - 4)) * TILE;
+        const dist = Math.sqrt((ex - ST.x) ** 2 + (ey - ST.y) ** 2);
+        if (dist > 600 && !isSolid(ex, ey)) {
+          const gang = rid === 'devils_pass' ? 'scorpions' : rid === 'black_river' ? 'black_river' : rid === 'ghost_town' ? 'ghost_riders' : rid === 'sunset_mesa' ? 'mesa_raiders' : null;
+          spawnEnemy(ex, ey, 30 + r.danger * 20, 5 + r.danger * 3, gang, 1 + r.danger * 0.2);
+        }
+      }
+    }
+  }
+}, 10000);
+
+// ===== CLEANUP DEAD ENEMIES =====
+setInterval(() => {
+  if (!gameRunning) return;
+  ST.enemies = ST.enemies.filter(e => {
+    if (!e.alive) {
+      const dist = Math.sqrt((e.x - ST.x) ** 2 + (e.y - ST.y) ** 2);
+      return dist < 800; // Keep nearby corpses for visual
+    }
+    return true;
+  });
+}, 5000);
+
+</script>
+</body>
+</html>
